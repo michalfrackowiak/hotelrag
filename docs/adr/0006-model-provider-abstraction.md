@@ -1,8 +1,8 @@
 # ADR-0006: Model-provider abstraction
 
-- **Status:** proposed — requires decision
-- **Date:** 2026-11-25
-- **Deciders:** human owner required
+- **Status:** accepted for v1 — local Ollama only; remote providers not permitted
+- **Date:** 2026-11-25 (provider policy decided 2026-11-26)
+- **Deciders:** repository owner (2026-11-26)
 - **Roadmap reference:** Phase 2 "Provider abstraction", Phase 5 "Optional managed AI providers"
 
 ## Context

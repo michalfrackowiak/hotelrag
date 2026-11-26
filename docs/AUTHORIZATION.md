@@ -1,11 +1,13 @@
 # Authorization and roles (Phase 4 P0)
 
-**Status: PROPOSED — ADR-0002 is not signed off.** This documents the
-central authorization layer in `backend/authorization.py`, the default role
-matrix it implements, and the exact changes the application must make to use
-it. No route is gated until the wiring below is applied. See
-[ADR-0002](adr/0002-authorization-and-roles.md) and
-[AUTHENTICATION.md](AUTHENTICATION.md) for the identity prerequisite.
+**Status: matrix APPROVED by the repository owner on 2026-11-26; enforcement
+remains opt-in and is OFF by default.** This documents the authorization layer
+in `backend/authorization.py`, the approved role matrix it implements, and the
+opt-in middleware wiring in `backend/route_guards.py`. No route is gated while
+`AUTHORIZATION_ENFORCED=false` (the v1 default), and roles are taken only from
+verified identity claims once `AUTH_ENABLED=true`. See
+[ADR-0002](adr/0002-authorization-and-roles.md),
+[DECISIONS.md](../DECISIONS.md) and [AUTHENTICATION.md](AUTHENTICATION.md).
 
 ## Why deny by default
 
@@ -28,7 +30,7 @@ client-supplied and spoofable. The layer therefore:
 
 ## Roles and permissions
 
-### Role matrix (PROPOSED)
+### Role matrix (APPROVED 2026-11-26)
 
 | Permission | viewer | analyst | administrator |
 |---|:---:|:---:|:---:|
@@ -48,7 +50,7 @@ client-supplied and spoofable. The layer therefore:
 | `feedback:review` | — | — | ✓ |
 | `admin:audit` | — | — | ✓ |
 
-Conservative decisions made here for ADR-0002 sign-off:
+Conservative decisions in the approved matrix:
 
 - **Analyst** gets exports, CSV imports (including dry runs) and creation,
   editing, duplication and sharing of *their own* saved views, as ADR-0002
@@ -93,31 +95,30 @@ rejects every token (no JWT verifier exists yet), so protected routes return a
 unified 401 until ADR-0001 is implemented — that is deliberate fail-closed
 behavior, not a regression.
 
-## Integration instructions (for the parent agent)
+## Shipped opt-in wiring
 
-1. In `backend/main.py`, add `"X-User-Role"` to `CORSMiddleware.allow_headers`
-   (next to `"X-User-ID"` and `"Authorization"`), otherwise browsers cannot
-   send the provisional header. `Authorization` is already allowed.
-2. Import the dependency factories in each router module (or in `main.py` for
-   the comparison route):
+`backend/route_guards.py` holds the `(method, path) → permission` map for every
+registered route (unknown paths deny). `backend/main.py` installs an
+authorization middleware that calls `authorization.current_principal()` and
+`require_permission()` before the handler runs. It is active only when
+`AUTHORIZATION_ENFORCED=true`; with the v1 default (`false`) it calls
+`call_next` immediately and no endpoint behavior changes.
 
-   ```python
-   from authorization import Permission, current_principal, enforce, require_permission
+- With `AUTH_ENABLED=true`, roles/caller come **only** from verified identity
+  claims via `current_principal()`. The `X-User-Role` header is ignored for
+  authorization decisions and cannot escalate privileges.
+- With `AUTH_ENABLED=false`, the header selects a provisional development role;
+  this is explicitly not production security and must not be exposed to an
+  untrusted network.
+- Health, docs, OpenAPI, metrics, observability status and `/auth/me` remain
+  public to the guard.
+- The existing `SYNTHETIC_DATA_ENABLED` check in `data_gen.py` remains a second
+  gate after `data:generate`.
 
-   principal_dep = current_principal()
-   ```
-
-3. Add `dependencies=[Depends(require_permission(Permission.X))]` to each
-   route decorator (import `Depends` from `fastapi`). FastAPI resolves the
-   dependency before the handler runs, so a denial already produces the
-   unified 403 and no handler logic executes. Handlers that need the caller
-   key should instead add `principal: Principal = Depends(principal_dep)` and
-   call `enforce(...)` with the object's stored owner.
-4. Do **not** change the existing `SYNTHETIC_DATA_ENABLED` check in
-   `data_gen.py`: keep it as a second gate after `data:generate`.
-5. Leave health, docs and metrics public; `auth/me` keeps only its existing
-   `current_identity` dependency (it reports identity, it does not authorize
-   an operation).
+To enable after D1 is signed off: set `AUTH_ENABLED=true` with a working JWT
+verifier and `AUTHORIZATION_ENFORCED=true`, then run the negative tests in
+`tests/test_route_guards.py` (spoofed role, wrong role, missing identity,
+public probes) before exposing the service.
 
 ### Endpoint → permission mapping
 
@@ -139,7 +140,7 @@ public are protected.
 | `POST /api/v1/imports/preview` | `import:create` | analyst; dry run |
 | `POST /api/v1/imports` | `import:create` | analyst |
 | `POST /api/v1/imports/{import_id}/rollback` | `import:rollback` | administrator only |
-| `GET /api/v1/imports`, `GET /api/v1/imports/{import_id}` | `admin:audit` | audit history proposed as admin-only (no `import:read` permission exists) |
+| `GET /api/v1/imports`, `GET /api/v1/imports/{import_id}` | `admin:audit` | audit history admin-only under the approved matrix (no `import:read` permission exists) |
 | `POST /api/v1/generate-data` | `data:generate` | administrator; **keep** `SYNTHETIC_DATA_ENABLED` gate |
 | `GET /api/v1/views`, `GET /api/v1/views/{view_id}` | `views:read` | store already limits to own + shared |
 | `POST /api/v1/views` | `views:write` | analyst |
@@ -188,10 +189,12 @@ open behavior.
 
 ## What remains unwired
 
-- **All route decorators.** `authorization.py` is self-contained; until
-  `Depends(require_permission(...))` is added to the routes above, nothing is
-  enforced. The parent agent owns `main.py` and should apply the mapping.
-- **CORS** does not yet allow `X-User-Role` (see step 1).
+- **Route enforcement is opt-in.** The middleware in `backend/main.py` plus the
+  map in `backend/route_guards.py` implement the table above, but
+  `AUTHORIZATION_ENFORCED` is `false` in v1, so all routes remain open by
+  default until D1 supplies verified roles.
+- **CORS** already allows `X-User-Role` for the provisional development mode;
+  that header is ignored for decisions whenever `AUTH_ENABLED=true`.
 - **Object ownership on `/ask` and the legacy `DELETE /sessions/{id}`**:
   sessions are created by `X-User-ID`, but these two endpoints do not check an
   owner. Verified ownership needs session metadata to carry the issuer/subject
@@ -203,23 +206,24 @@ open behavior.
   indexes, conversations and exports still need tenant keys.
 - **Denial auditing and frontend 403 states**: no audit event is emitted on a
   permission denial, and the Streamlit client does not yet show a safe message.
-- **Production policy for `generate-data`**: a decision is needed on whether
-  to disable the endpoint outright outside development.
-- **ADR-0002 sign-off** (below).
+- **Production policy for `generate-data`**: approved (D2/ADR-0002) —
+  administrator-only while the endpoint is enabled, with
+  `SYNTHETIC_DATA_ENABLED=false`, and disabled entirely in production.
+- **Verified roles (D1):** the ADR-0002 matrix is approved; the only remaining
+  dependency is verified identity roles from D1 (below).
 
-## Sign-off checklist (from ADR-0002)
+## Remaining dependency (from ADR-0002)
 
-A human owner must:
+The three roles and the matrix above were approved by the repository owner on
+2026-11-26, including who may delete another user's conversation or saved view
+(owner or administrator only), and the `generate-data` policy (administrator
+while enabled, disabled in production). Matrix sign-off is no longer pending.
+The only remaining dependency is D1 (verified identity claims):
+`AUTHORIZATION_ENFORCED` stays `false` until real, verified roles are available.
+Before enabling enforcement:
 
-1. Approve or amend the three roles and the matrix above, including who may
-   delete another user's conversation or saved view (this design: owner or
-   administrator only).
-2. Decide which role, if any, may use `generate-data` in each environment and
-   whether it is disabled entirely in production (this design: administrator
-   while the endpoint is enabled).
-3. Supply the source of role claims (IdP group claim name vs local mapping) and
-   name who assigns the administrator role.
-4. Record a named decider and sign-off date on ADR-0002, then remove the
-   "PROPOSED" labels from this document and the module.
-5. After wiring, add allowed-role and denied-role tests for every protected
-   route, including cross-user and cross-tenant attempts (v1.0 exit criteria).
+1. Supply the source of role claims (IdP group claim name vs local mapping) and
+   name who assigns the administrator role (D1 / ADR-0001).
+2. With D1 implemented, add allowed-role and denied-role tests for every
+   protected route, including cross-user and cross-tenant attempts (v1.0 exit
+   criteria).

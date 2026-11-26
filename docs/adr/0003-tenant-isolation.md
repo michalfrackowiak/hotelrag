@@ -1,8 +1,8 @@
 # ADR-0003: Tenant isolation and scoping
 
-- **Status:** proposed — requires decision
-- **Date:** 2026-11-25
-- **Deciders:** human owner required
+- **Status:** accepted — single-tenant for v1; multi-tenancy out of scope
+- **Date:** 2026-11-25 (scope decided 2026-11-26)
+- **Deciders:** repository owner (2026-11-26)
 - **Roadmap reference:** Phase 4, "Tenant isolation" (P0); success metric "0 cross-tenant exposure incidents"
 
 ## Context

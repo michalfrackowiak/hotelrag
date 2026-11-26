@@ -51,7 +51,14 @@ MAX_CLAIM_VALUE_LENGTH = 256
 
 # Only these claims are ever copied into a public identity context. Emails,
 # names and arbitrary provider claims stay out of responses and logs.
-SAFE_CLAIM_KEYS = frozenset({"sub", "roles", "groups", "scope", "scp", "iss", "aud", "jti"})
+SAFE_CLAIM_KEYS = frozenset(
+    {
+        "sub", "roles", "groups", "scope", "scp", "iss", "aud", "jti",
+        # Provisional tenant scope consumed by the opt-in tenant guard when a
+        # verified identity layer supplies it. Never taken from request headers.
+        "tenant_id", "tenant", "property_id", "property",
+    }
+)
 
 
 class AuthError(Exception):

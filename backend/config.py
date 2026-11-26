@@ -43,6 +43,14 @@ class Settings(BaseSettings):
     # OIDC settings; the current code is only a verification scaffold, so read
     # docs/AUTHENTICATION.md before setting AUTH_ENABLED=true anywhere real.
     auth_enabled: bool = False
+    # Opt-in enforcement flags for the Phase 4 wiring. Both default to False so
+    # local development and the existing test suite keep the exact same route
+    # behavior. AUTHORIZATION_ENFORCED gates per-endpoint permissions from the
+    # role matrix in docs/AUTHORIZATION.md; TENANT_ISOLATION_ENFORCED requires a
+    # verified identity claim and rejects cross-tenant selection. Neither flag
+    # claims ADR-0002/0003 sign-off; they are safe, reversible switches.
+    authorization_enforced: bool = False
+    tenant_isolation_enforced: bool = False
     oidc_issuer_url: str | None = None
     oidc_audience: str | None = None
     oidc_client_id: str | None = None
@@ -358,6 +366,13 @@ class Settings(BaseSettings):
         # Authentication (Phase 4 P0, ADR-0001). Error messages name FIELDS only:
         # deployment values are never logged, and no client secret is accepted.
         self.auth_enabled = bool(self.auth_enabled)
+        # Enforcement switches are normalized to real booleans. No cross-flag
+        # requirement is imposed here: an enforced flag without a usable
+        # verified identity simply fails closed at request time (401/403/503),
+        # which is safer than rejecting the configuration and falling back to
+        # the open local-development routes.
+        self.authorization_enforced = bool(self.authorization_enforced)
+        self.tenant_isolation_enforced = bool(self.tenant_isolation_enforced)
         for field_name in (
             "oidc_issuer_url",
             "oidc_audience",

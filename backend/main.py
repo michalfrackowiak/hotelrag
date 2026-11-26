@@ -7,8 +7,10 @@ from typing import Any
 from uuid import uuid4
 
 import abuse
+import authorization
 import cache
 import observability
+import route_guards
 from chat_sources import router as chat_sources_router
 from fastapi import (
     APIRouter,
@@ -273,6 +275,85 @@ async def limit_request_body_size(request: Request, call_next):
     return await call_next(request)
 
 
+# Opt-in route guards. Both are registered HERE (inside request-id and CORS,
+# outside body-size/rate-limit) so every denial carries the active request id,
+# the unified ErrorResponse shape and the configured CORS headers.
+#
+# AUTHORIZATION_ENFORCED: one middleware consults route_guards' (method, path)
+# -> permission map instead of per-router include_router(dependencies=[...]).
+# Routers mix permissions per endpoint and only main.py may be edited; a single
+# router-level dependency cannot express that matrix. current_principal() is
+# the single source of role/caller: with auth_enabled=True it ignores
+# X-User-Role and derives everything from verified identity claims.
+@app.middleware("http")
+async def enforce_authorization_opt_in(request: Request, call_next):
+    """Gate protected endpoints when AUTHORIZATION_ENFORCED=true; fail closed."""
+    if not settings.authorization_enforced:
+        return await call_next(request)
+    permission = route_guards.permission_for(request.method, request.url.path)
+    if permission is None:
+        return await call_next(request)
+    principal_dep = authorization.current_principal()
+    try:
+        principal = await principal_dep(
+            x_user_role=request.headers.get("X-User-Role"),
+            x_user_id=request.headers.get("X-User-ID"),
+            authorization=request.headers.get("Authorization"),
+        )
+        # Reuse the authorization layer's own dependency so decisions stay in
+        # one place (including the deny-by-default unknown-permission rule).
+        await authorization.require_permission(permission)(principal)
+    except StarletteHTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, str) else "Authorization failed"
+        return error_response(
+            detail=detail,
+            code=error_code_for_status(exc.status_code),
+            status_code=exc.status_code,
+            request_id=new_request_id(),
+            headers=exc.headers,
+        )
+    except Exception:
+        # Never echo an exception string; a broken dependency denies.
+        return error_response(
+            detail=authorization.FORBIDDEN_DETAIL,
+            code="forbidden",
+            status_code=403,
+            request_id=new_request_id(),
+        )
+    return await call_next(request)
+
+
+# TENANT_ISOLATION_ENFORCED: a request-level guard that resolves the tenant
+# ONLY from verified claims. No header may select or elevate a scope. Missing
+# verification is a 503, and an explicit cross-tenant header is a 403 via
+# tenancy.assert_same_tenant(require_verified=True). The data layers remain
+# unscoped (ADR-0003), so this closes the explicit-selection seam, not a full
+# multi-tenant isolation claim.
+@app.middleware("http")
+async def enforce_tenant_isolation_opt_in(request: Request, call_next):
+    """Fail closed when a verified tenant scope is required but unavailable."""
+    if not settings.tenant_isolation_enforced:
+        return await call_next(request)
+    if route_guards.is_public_path(request.url.path):
+        return await call_next(request)
+    caller = await route_guards.verified_tenant(request)
+    if caller is None:
+        return error_response(
+            detail=route_guards.TENANT_UNAVAILABLE_DETAIL,
+            code="service_unavailable",
+            status_code=503,
+            request_id=new_request_id(),
+        )
+    if not route_guards.request_tenant(request, caller):
+        return error_response(
+            detail=route_guards.CROSS_TENANT_DETAIL,
+            code="forbidden",
+            status_code=403,
+            request_id=new_request_id(),
+        )
+    return await call_next(request)
+
+
 # Enable CORS for configured frontend origins only; no wildcards and no credentials.
 app.add_middleware(
     CORSMiddleware,
@@ -284,6 +365,9 @@ app.add_middleware(
         "Content-Type",
         "Authorization",
         "X-User-ID",
+        # Needed only for the provisional (AUTH_ENABLED=false) role header;
+        # it is ignored completely once verified identity is enabled.
+        "X-User-Role",
         observability.TRACE_HEADER,
     ],
     allow_credentials=False,

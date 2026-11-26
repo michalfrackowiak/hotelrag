@@ -175,13 +175,15 @@ connect timeouts instead of assuming a number.
       of concurrent readers at the same cold key.
 - [ ] Record per-request p50/p95/p99, error rate, duplicate database reads
       (`pg_stat_activity`/slow queries), cache hits/misses/evictions from
-      `/metrics` **once wired** (otherwise from `cache.stats()`, labelled as
-      in-process), and the `X-Request-ID` of any `5xx`.
+      `/metrics` (exposed by `backend/main.py`; `cache.stats()` in a harness
+      remains an in-process alternative, labelled as such), and the
+      `X-Request-ID` of any `5xx`.
 - [ ] Repeat with several distinct filter/scope keys to exercise the bounded
       LRU and eviction; do not mix results from cold and warm phases.
-- [ ] Confirm cache invalidation on data change is **not wired** yet
-      ([`../CACHING.md`](../CACHING.md)); a stale-result observation is a known
-      gap to record, not a surprise.
+- [ ] Confirm cache invalidation on data change is wired into
+      `backend/imports.py` and `backend/data_gen.py` after data mutations
+      ([`../CACHING.md`](../CACHING.md)); only those configured data-change paths
+      call it, so an unlisted mutation can still leave a stale result to record.
 - [ ] Note that the lock protects one process only. With multiple backend
       processes, each has its own cache and counters; cross-process
       single-flight or stale-while-revalidate are **PROPOSED** mitigations that
@@ -195,7 +197,7 @@ connect timeouts instead of assuming a number.
 | `[correlation_id=...]` | startup, shutdown, listener/rebuild logs | Trace index rebuilds and lifecycle failures that have no client request |
 | `/api/v1/health/live` | HTTP probe | Separate process failure from dependency failure |
 | `/api/v1/health`, `/health/ready` `dependencies` | HTTP probe | Identify DB vs vector store vs QA chain failure |
-| `/metrics` once wired | HTTP endpoint | HTTP/cache/job/readiness/model counters; not exposed today |
+| `/metrics`, `/api/v1/metrics` | HTTP endpoint | HTTP/cache/job/readiness/model counters; exposed by `backend/main.py` |
 | Job ids and audit `target_id` | queue state / audit logger | Dead-letter replay and import/rollback evidence |
 | DB `pg_stat_activity`, `EXPLAIN (ANALYZE, BUFFERS)` | disposable DB | Connection exhaustion and index-usage evidence |
 

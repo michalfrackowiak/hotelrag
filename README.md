@@ -8,7 +8,7 @@ This project is an interactive system that processes hotel booking data, generat
 
 ## Project planning
 
-See the [Product and Engineering Roadmap](ROADMAP.md) for prioritized releases, planned features, extensions, improvements, success metrics, and delivery criteria.
+See the [Product and Engineering Roadmap](ROADMAP.md) for prioritized releases, planned features, extensions, improvements, success metrics, and delivery criteria. Production gates that still need a named owner's decision are tracked in [DECISIONS.md](DECISIONS.md); the architecture records are in [docs/adr](docs/adr/README.md).
 
 ## Features
 
@@ -351,8 +351,8 @@ retrieval depth (`k`) are set through environment variables in `.env` (see
 code edits — just restart the backend. Embedding dimensions, timeout and retries
 are validated but currently have no runtime effect (metadata only) because the
 pinned SDK has no matching constructor fields; keep-alive applies to generation
-only. Non-Ollama providers are not implemented and require policy sign-off
-(ADR-0006).
+only. Non-Ollama providers are not implemented and are not permitted by owner
+decision 2026-11-26 (ADR-0006 is accepted for v1 as local Ollama only).
 
 See [docs/PROVIDERS.md](docs/PROVIDERS.md) for the full setting table with
 defaults and ranges, versioned model/index traceability, and the redaction and
@@ -425,8 +425,9 @@ Rate limits (rolling per-minute and per-second windows), the upload ceiling,
 estimated daily model-token quotas and structured audit lines are configured
 through `RATE_LIMIT_*`, `MAX_UPLOAD_BYTES`, `MODEL_DAILY_TOKEN_QUOTA` and
 `AUDIT_LOG_ENABLED` in `.env.example`. Caller identity is still a provisional
-`X-User-ID` header, so these controls are **not authentication**; real
-auth-aware enforcement awaits ADR-0002 sign-off. See
+`X-User-ID` header, so these controls are **not authentication**. The ADR-0002
+authorization matrix is approved (2026-11-26); enforcement is opt-in and off by
+default until verified identity exists (D1). See
 [docs/ABUSE_CONTROLS.md](docs/ABUSE_CONTROLS.md) for limits, 429 bodies, the
 quota estimation caveat and the audit event schema.
 

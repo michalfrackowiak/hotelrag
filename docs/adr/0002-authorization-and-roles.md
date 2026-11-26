@@ -1,8 +1,8 @@
 # ADR-0002: Authorization and roles (viewer / analyst / admin)
 
-- **Status:** proposed — requires decision
-- **Date:** 2026-11-25
-- **Deciders:** human owner required
+- **Status:** matrix accepted — enforcement deferred until ADR-0001 supplies verified roles
+- **Date:** 2026-11-25 (matrix accepted 2026-11-26)
+- **Deciders:** repository owner (matrix approved 2026-11-26)
 - **Roadmap reference:** Phase 4, "Authorization" (P0); Phase 3, "Data management"
 
 ## Context
@@ -54,8 +54,10 @@ Authorization decisions must include negative tests for cross-user and
 cross-tenant attempts, per the roadmap's v1.0 exit criteria. Anonymous callers
 are denied all protected endpoints; health/liveness remains public.
 
-This is a proposed default; the exact matrix needs human sign-off before
-implementation.
+The matrix above was approved by the repository owner on 2026-11-26
+(see [DECISIONS.md](../../DECISIONS.md), D2). Enforcement is still opt-in and
+deferred until ADR-0001 provides verified roles; the `X-User-Role` header is
+not a production identity source.
 
 ## Consequences
 

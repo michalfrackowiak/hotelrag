@@ -26,8 +26,10 @@ results. The existing `EXPLAIN` notes are *expected* access paths, not observed
 ones. Any target set now would be a proposal, not a validated budget.
 
 Out of scope: choosing a broker or worker topology (ADR-0005 is **proposed —
-sign-off pending**), choosing a production model provider, changing authorization
-(ADR-0002 is unsigned), and declaring the v1.0 exit criteria met.
+sign-off pending**), choosing a production model provider (ADR-0006 accepted for
+v1 as local Ollama only), changing authorization (ADR-0002 matrix approved, but
+enforcement is opt-in and off by default pending verified identity under D1), and
+declaring the v1.0 exit criteria met.
 
 ## 2. AGREED inputs vs MISSING inputs
 
@@ -44,7 +46,7 @@ exist yet; no number is invented for it.
 | Correctness fixture | `tests/fixtures/golden_bookings.csv`: 12 data rows. For correctness only; too small to be a capacity workload. |
 | API surface | `GET /api/v1/health/live`, `GET /api/v1/health` and `GET /api/v1/health/ready`, `POST /api/v1/analytics`, `POST /api/v1/compare`, `POST /api/v1/ask`, `POST /api/v1/export`, `POST /api/v1/imports/preview`, `POST /api/v1/imports`, `GET /api/v1/imports`, `POST /api/v1/imports/{id}/rollback`. |
 | Compose profiles | Core stack (analytics-only by default, `RAG_ENABLED=false`) and optional `ollama` profile pulling `phi4:latest` and `nomic-embed-text:latest`; data in named volumes `postgres_data` / `ollama_data`. |
-| Config defaults | `backend/config.py`: rate limit 600 requests/minute and burst 200 (provisional, per-process), `MAX_UPLOAD_BYTES` 5 MiB, `MODEL_DAILY_TOKEN_QUOTA=0` (disabled and not wired into `/ask`), analytics cache TTL 300 s / 128 entries, model timeout 120 s / 2 retries, index lock timeout 30 s, rebuild debounce 2 s. |
+| Config defaults | `backend/config.py`: rate limit 600 requests/minute and burst 200 (provisional, per-process), `MAX_UPLOAD_BYTES` 5 MiB, `MODEL_DAILY_TOKEN_QUOTA=0` (disabled by default; wired into `/ask` via the quota decision in `backend/rag.py` when enabled), analytics cache TTL 300 s / 128 entries, model timeout 120 s / 2 retries, index lock timeout 30 s, rebuild debounce 2 s. |
 | Availability wording | Roadmap target: 99.9% monthly API availability, with latency budgets based on Phase 1 baselines and agreed production hardware. |
 | Observability inventory | `backend/observability.py` defines stdlib-only HTTP, cache, job and dependency signals and a Prometheus-style renderer; the `/metrics` HTTP route is exposed by the Observability item (no measurements have been collected yet). |
 
@@ -57,10 +59,10 @@ exist yet; no number is invented for it.
 | Agreed concurrent-user and RPS targets (peak and steady state) | Concurrency tiers below are PROPOSED placeholders; abuse limits are provisional and keyed by a spoofable header. | Product owner — **OPEN** |
 | Measured API p50/p95/p99 by endpoint, dataset tier and concurrency tier | No Phase 1 performance baseline was recorded in `docs/PERFORMANCE.md`. | Engineering — **OPEN** |
 | Measured DB evidence (`EXPLAIN (ANALYZE, BUFFERS)`, active connections, slow queries, rows scanned) | Index use is asserted as *expected*, never observed. | Engineering — **OPEN** |
-| Measured model latency/errors/tokens and cost budget for `/ask` and embeddings | Model calls dominate the tail; quota protection is not wired and identity is not trustworthy. | AI/platform owner — **OPEN** |
+| Measured model latency/errors/tokens and cost budget for `/ask` and embeddings | Model calls dominate the tail; quota protection is wired into `/ask` but disabled by default, and no verified identity exists yet (D1). | AI/platform owner — **OPEN** |
 | Worker/job volume, cadence, delivery guarantee, topology and dead-letter ownership | ADR-0005 is proposed; no worker service exists in Compose and the queue is process-local. | Human owner of ADR-0005 — **OPEN** |
 | Availability measurement window, error-budget policy and alert thresholds | 99.9% cannot be claimed without a measurement method and an observation window. | Service owner — **OPEN** |
-| `/metrics` route exposure and dashboard/alert wiring | Cache hit rate, DB signals and job counters can only be sampled from `/metrics` once wired. | Observability owner — **OPEN** |
+| Dashboard/alert wiring | `/metrics` and `/api/v1/metrics` are exposed by `backend/main.py`, so cache hit rate, DB signals and job counters can be sampled; no dashboard or alerts are configured yet. | Observability owner — **OPEN** |
 
 ## 3. Dataset size tiers
 
@@ -143,12 +145,12 @@ measurements.
 
 | Area | Measurements required | Source / method | Status |
 |---|---|---|---|
-| API | p50, p95, p99 (and max) per endpoint, per tier; status-code counts; achieved RPS; `X-Request-ID` for every error | Load-tool per-request timings plus `http_requests_total` / `http_request_duration_ms` from `/metrics` **once wired** | **not measured** |
-| Readiness / availability | Probe success ratio over a full observation window, time to recover from `503`, error-budget burn | `/health`, `/health/live`, `/health/ready`, `readiness_failures_total` once wired | **not measured** |
+| API | p50, p95, p99 (and max) per endpoint, per tier; status-code counts; achieved RPS; `X-Request-ID` for every error | Load-tool per-request timings plus `http_requests_total` / `http_request_duration_ms` from `/metrics` (exposed by `backend/main.py`) | **not measured** |
+| Readiness / availability | Probe success ratio over a full observation window, time to recover from `503`, error-budget burn | `/health`, `/health/live`, `/health/ready`, `readiness_failures_total` from `/metrics` | **not measured** |
 | Database | Active/idle connections and wait events, slow queries, rows scanned, `EXPLAIN (ANALYZE, BUFFERS)` plans for the representative predicates | `pg_stat_activity`, `EXPLAIN` recipe in [`../PERFORMANCE.md`](../PERFORMANCE.md) against a disposable DB | **not measured** |
-| Model | `/ask` end-to-end and model-call latency distribution, timeouts, retries, error rate, estimated tokens, concurrency saturation, embedding/rebuild cost | `model_calls_total` / `model_errors_total` from `/metrics` once wired; Ollama logs; harness timings | **not measured** |
-| Worker / jobs | Enqueue-to-start and completion latency, retry counts, dead-letter rate, queue depth, index rebuild duration, restart behaviour | `job_*` signals once wired; `backend/jobs.py` queue state in the harness; rebuild logs with `[correlation_id=...]` | **not measured** |
-| Cache | Hit/miss ratio, entries, evictions, invalidation latency, duplicate work on a cold key | `cache_hits_total` / `cache_misses_total` / `cache_entries` from `/metrics` once wired; `cache.stats()` in-process | **not measured** |
+| Model | `/ask` end-to-end and model-call latency distribution, timeouts, retries, error rate, estimated tokens, concurrency saturation, embedding/rebuild cost | `model_calls_total` / `model_errors_total` from `/metrics` (exposed by `backend/main.py`); Ollama logs; harness timings | **not measured** |
+| Worker / jobs | Enqueue-to-start and completion latency, retry counts, dead-letter rate, queue depth, index rebuild duration, restart behaviour | `job_*` signals from `/metrics`; `backend/jobs.py` queue state in the harness; rebuild logs with `[correlation_id=...]` | **not measured** |
+| Cache | Hit/miss ratio, entries, evictions, invalidation latency, duplicate work on a cold key | `cache_hits_total` / `cache_misses_total` / `cache_entries` from `/metrics` (exposed by `backend/main.py`); `cache.stats()` in-process | **not measured** |
 | Host resources | CPU, memory, disk I/O for `db`, `backend`, `ollama` during each tier | Docker stats / host monitoring on the disposable stack | **not measured** |
 
 A target is approved only when: (1) a named owner has supplied the missing

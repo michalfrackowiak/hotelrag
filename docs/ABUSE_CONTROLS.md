@@ -4,10 +4,11 @@
 current prototype. They are **not authentication and not authorization**.
 Caller identity still comes from an optional, client-supplied `X-User-ID`
 header (default `anonymous`) combined with the TCP client host. The header can
-be spoofed, and the client host may be a proxy address. Real auth-aware
-enforcement requires the human sign-off recorded in
-[ADR-0002](adr/0002-authorization-and-roles.md); do not rely on these limits to
-protect sensitive data or administrative operations in production.
+be spoofed, and the client host may be a proxy address. The
+[ADR-0002](adr/0002-authorization-and-roles.md) matrix is approved (2026-11-26),
+but auth-aware enforcement is opt-in and off by default until verified identity
+exists (D1); do not rely on these limits to protect sensitive data or
+administrative operations in production.
 
 All state is process-local and in-memory: counters reset on restart and are not
 shared between backend workers.
@@ -75,10 +76,12 @@ denied check. A caller over quota receives a safe `429` with
 `abuse.quota_error()`.
 
 `abuse.check_model_quota()` (re-exported as `main.token_quota_decision()`) is
-the intended `/ask` integration point. It is **not wired into the RAG router in
-this phase**: with a spoofable identity, a quota is trivially bypassed and
-would give a false sense of cost control. Enforcing it for real belongs with
-the signed-off identity decision in ADR-0002.
+wired into `/ask` through the quota decision in `backend/rag.py` when
+`MODEL_DAILY_TOKEN_QUOTA` is enabled (default `0` disables it). The count is an
+**estimate for cost guardrails only**, not billed tokens. With a spoofable
+identity the quota is trivially bypassed, so real enforcement still depends on
+verified identity (D1); the ADR-0002 matrix is approved but enforcement is
+opt-in and off by default.
 
 ## Audit events
 
@@ -117,10 +120,11 @@ without creating a circular import. Set `AUDIT_LOG_ENABLED=false` to suppress
 emission. The salt is per-process, so hashes are correlation keys within one
 process only; a stable deployment salt must be designed with real identity.
 
-## What still needs ADR-0002
+## What still needs verified identity (D1)
 
 - Verified identity and role claims in place of `X-User-ID` for rate-limit,
   quota and audit keys (no spoofable header in a security decision).
-- Per-role limits and deny-by-default authorization on administrative routes.
+- Enabling the per-role limits and deny-by-default authorization scaffold in
+  `backend/route_guards.py` on administrative routes (off by default).
 - Cross-worker/centralized counters and quotas if the service is scaled out.
 - Durable audit storage, retention policy and a stable caller hash.

@@ -13,12 +13,12 @@ new ADR (or update an existing one with a superseding record) first.
 
 | ADR | Title | Status | Blocks implementation? |
 |---|---|---|---|
-| [0001](0001-authentication.md) | Authentication / OIDC-OAuth2 integration | proposed — requires decision | Yes |
-| [0002](0002-authorization-and-roles.md) | Authorization and roles (viewer / analyst / admin) | proposed — requires decision | Yes |
-| [0003](0003-tenant-isolation.md) | Tenant isolation and scoping | proposed — requires decision | Yes |
+| [0001](0001-authentication.md) | Authentication / OIDC-OAuth2 integration | proposed — deferred (2026-11-26); `AUTH_ENABLED=false` | Yes — `AUTH_ENABLED=true` |
+| [0002](0002-authorization-and-roles.md) | Authorization and roles (viewer / analyst / admin) | matrix accepted / enforcement deferred | Yes — enforcement gated on D1 (matrix approved) |
+| [0003](0003-tenant-isolation.md) | Tenant isolation and scoping | accepted single-tenant (multi-tenancy out of scope) | No — multi-tenancy out of scope for v1 |
 | [0004](0004-vector-storage.md) | Vector storage (local FAISS vs dedicated vector DB) | accepted for v0.2/v0.3, re-evaluation trigger | No (revisit when triggered) |
 | [0005](0005-background-jobs.md) | Durable background jobs | proposed — requires decision | Yes |
-| [0006](0006-model-provider-abstraction.md) | Model-provider abstraction | proposed — requires decision | Yes |
+| [0006](0006-model-provider-abstraction.md) | Model-provider abstraction | accepted for v1 — local Ollama only | No — remote providers not permitted |
 | [0007](0007-dedicated-vector-search.md) | Dedicated vector search | proposed — requires decision | Yes |
 | [0008](0008-read-replicas.md) | Read replicas | proposed — requires decision | Yes |
 | [0009](0009-object-storage.md) | Object storage | proposed — requires decision | Yes |

@@ -15,10 +15,11 @@ Compose `ollama` profile keeps models in `ollama_data`. Provider settings are
 configurable without code edits, but embedding dimensions, request timeout and
 retries are validated metadata only (see `docs/PROVIDERS.md`).
 
-ADR-0006 is itself "proposed — requires decision" and lists the governance,
-redaction, evaluation, behavioral-invariant and rollback requirements that are
-not yet satisfied. The eval set in `evals/VERSION.md` needs human sign-off, and
-`docs/RETRIEVAL_EXPERIMENTS.md` explicitly says its proxy numbers are NOT
+ADR-0006 is accepted for v1 as local Ollama only; by owner decision 2026-11-26
+remote providers are not permitted. It lists the governance, redaction,
+evaluation, behavioral-invariant and rollback requirements that are not yet
+satisfied for any remote option. The eval set in `evals/VERSION.md` needs human
+sign-off, and `docs/RETRIEVAL_EXPERIMENTS.md` explicitly says its proxy numbers are NOT
 real-embedding results. No remote provider has been approved, contacted, or
 configured, and no credential or endpoint is recorded anywhere.
 
@@ -61,8 +62,8 @@ regression, and a tested rollback to Ollama. Offline proxy numbers never qualify
 
 ## Human input required
 
-- Named owner and sign-off date, plus the policy decision in ADR-0006 on which
-  providers (if any) are allowed and for which data classifications.
+- Named owner and sign-off date for any change to the ADR-0006 policy; v1 is
+  Ollama-only by owner decision 2026-11-26, with no remote providers allowed.
 - Confirmation or replacement of every **PROPOSED** threshold in Gate 4.
 - Redaction, retention and egress policy approval, budget/token quotas, rate
   limits, and whether Ollama must remain a mandatory fallback.
@@ -79,5 +80,7 @@ regression, and a tested rollback to Ollama. Offline proxy numbers never qualify
 
 ## Status note
 
-Nothing in this ADR authorises implementation. Until ADR-0006 and this record
-are signed by a named owner, `LLM_PROVIDER=ollama` remains the only setting.
+Nothing in this ADR authorises implementation. ADR-0006 is accepted for v1 as
+Ollama-only; until this record is signed by a named owner,
+`LLM_PROVIDER=ollama` remains the only setting and remote providers are not
+permitted.

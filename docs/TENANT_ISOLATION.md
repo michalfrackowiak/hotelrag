@@ -1,10 +1,13 @@
 # Tenant isolation (Phase 4 P0)
 
-> **Status: NOT DELIVERED.** This page documents the seams and helpers added for
-> "Tenant isolation" in the roadmap. [ADR-0003](adr/0003-tenant-isolation.md) is
-> **proposed — requires decision**, and the call sites listed below are **not
-> wired**. A multi-tenant deployment must not be enabled on the strength of this
-> document or `backend/tenancy.py` alone.
+> **Status: OUT OF SCOPE FOR v1 — NOT ENABLED.** The repository owner decided on
+> 2026-11-26 that v1 is single-tenant; [ADR-0003](adr/0003-tenant-isolation.md)
+> records that decision. `backend/tenancy.py`, the `0004` migration and an opt-in
+> request guard in `backend/main.py` exist as seams, but
+> `TENANT_ISOLATION_ENFORCED=false` is the v1 default and no endpoint is scoped
+> in the default configuration. A multi-tenant deployment must not be enabled
+> without the decision record and the negative tests in
+> `tests/test_route_guards.py`.
 
 ## 1. What is true in the repository today
 
@@ -23,7 +26,7 @@ and fails if this table drifts from the code.
 | Layer | Status today | Factual evidence |
 |---|---|---|
 | Database queries | **NOT IMPLEMENTED** | `repository.apply_filters_to_select()` applies only `AnalyticsFilters` predicates (hotel, country, year/month, cancellation, segment, dataset version). `models.HotelBooking` has no `tenant_id` / `property_id` column; no read takes a mandatory scope argument. |
-| Cache keys | **PARTIAL** | `cache.build_key()` hashes a normalized `X-User-ID` scope (client-supplied, defaults to `anonymous`). No verified tenant/property is in the key, and `scope_cache_key()` / `assert_same_tenant()` are not wired into any route. |
+| Cache keys | **PARTIAL** | `cache.build_key()` hashes a normalized `X-User-ID` scope (client-supplied, defaults to `anonymous`). No verified tenant/property is in the key; `scope_cache_key()` / `assert_same_tenant()` are called by the opt-in guard in `backend/main.py` via `backend/route_guards.py` only when `TENANT_ISOLATION_ENFORCED=true` (off by default). |
 | FAISS index documents | **NOT IMPLEMENTED** | `rag.build_insight_texts()` attaches provenance metadata only (metric, source, dataset version, filters, period, dimensions, supporting values). One index directory from settings is shared; `store.as_retriever()` has no tenant metadata filter and there is no per-tenant index. |
 | Conversations | **PARTIAL** | `sessions.owner_from_header()` gives a provisional `X-User-ID` owner check in `get_history()` and the management endpoints. The `/ask` path creates/reads sessions without an owner, `delete_session()` has no check, and no tenant key exists. |
 | Exports | **NOT IMPLEMENTED** | `export.export_report()` accepts only `ExportRequest`; rows come from the unscoped repository read and provenance carries no tenant. |
@@ -98,14 +101,19 @@ key = scope_cache_key(cache.build_key(filters), tenant)
 * `tenant_scope_report()` returns `{"status", "evidence", "blocked_by"}` for
   each of the seven layers above.
 
-## 4. ADR-0003 blocking decisions (human sign-off required)
+## 4. ADR-0003 decisions (recorded — multi-tenancy out of scope for v1)
 
-No multi-tenant behaviour may ship until all of these are answered and a named
-owner signs off (see ADR-0003 "Human input required"):
+ADR-0003 is accepted with a single-tenant decision for v1; multi-tenancy is out
+of scope. The questions below were the human inputs to that decision and are
+recorded here for reference — none is a pending sign-off, and no multi-tenant
+behaviour ships in v1. If a future decision reopens multi-tenancy, a named owner
+must answer all of them and record the sign-off in a superseding ADR (see
+ADR-0003 "Human input required"):
 
-1. **Is multi-tenant in scope?** One deployment serving several properties /
-   organizations, or one organization per deployment (deployment-per-tenant is
-   an accepted alternative)?
+1. **Is multi-tenant in scope?** Decided: no — single-tenant for v1. One
+   deployment serving several properties / organizations, or one organization
+   per deployment (deployment-per-tenant is an accepted alternative), remain
+   hypothetical alternatives for any future decision.
 2. **Identifier format:** UUID vs slug; how a user's tenant(s) are assigned;
    whether one user may belong to several tenants.
 3. **Which identity claim owns the scope** (ADR-0001), and how it is verified;
@@ -116,10 +124,12 @@ owner signs off (see ADR-0003 "Human input required"):
    index per tenant, including rebuild and invalidation ownership.
 6. **Property scope semantics:** exact match vs tenant-wide access; how a
    tenant-wide principal is represented.
-7. **Named owner and sign-off date** recorded in ADR-0003.
+7. **Named owner and sign-off date** recorded in ADR-0003 for the single-tenant
+   decision; reopening multi-tenancy requires a new named owner and date.
 
-ADR-0002 (authorization roles) is a separate P0 dependency for enforcing
-permissions on every query, export, mutation and shared object.
+ADR-0002's role matrix is approved; enforcement of permissions on every query,
+export, mutation and shared object is opt-in via `AUTHORIZATION_ENFORCED` and
+deferred until D1 supplies verified roles.
 
 ## 5. Schema preparation: migration `0004`
 
@@ -154,7 +164,7 @@ leaves one path unscoped is a vulnerability, not a step completed.
 | File / symbol | Required change |
 |---|---|
 | `backend/main.py` (parent worker) | Wire verified identity; derive `TenantContext(source="verified_claim")` from claims for every tenant-bearing route; pass it as a dependency, never read tenant headers in business modules. |
-| `backend/config.py` / `.env.example` (parent workers) | Decide whether multi-tenancy is enabled; add the tenant claim name and index-layout settings only after ADR-0003 sign-off. |
+| `backend/config.py` / `.env.example` (parent workers) | Multi-tenancy is decided out of scope for v1 (ADR-0003 accepted); add the tenant claim name and index-layout settings only if a future ADR reopens multi-tenancy. |
 | `backend/schemas.py::AnalyticsFilters` | Prefer an internal scoped filter model over public `tenant_id` / `property_id` fields. If fields are added, overwrite them server-side from the verified context so a client cannot select a tenant. Until then, `scope_filters()` reports unsupported fields; callers must check `ScopeResult.complete`. |
 | `backend/repository.py::apply_filters_to_select`, `build_booking_select`, `build_sample_select`, `build_count_select`, all `build_*_aggregate_select` helpers | Add mandatory `tenant_id` predicate (and `property_id` when set) using `bindparam` on **every** statement; thread the scope through every `fetch_*` / `*_sql` function; no unscoped query path. |
 | `backend/models.py::HotelBooking` | Add columns and index from section 5. |
@@ -196,5 +206,7 @@ layer (parent owns their files):
 6. Cross-tenant attempts never log header values, tenant data or exception
    text, and no authorization decision is cached.
 
-**Full isolation is NOT delivered until ADR-0003 is signed off, the exact call
-sites above are wired, and these negative tests pass.**
+**Full multi-tenant isolation is out of scope for v1 by the accepted ADR-0003
+(single-tenant) and is intentionally not implemented — it is not pending
+sign-off. The exact call sites above and these negative tests apply only if a
+future decision reopens multi-tenancy.**

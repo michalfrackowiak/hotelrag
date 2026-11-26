@@ -118,8 +118,9 @@ supports promotion.
 
 **Risks.** Replication lag producing stale citations or chart values, read/write
 routing complexity in `backend/repository.py`, extra database instances and
-backups, and no guarantee of correctness if tenant/authorization scoping
-(ADR-0002/0003) is still unsigned.
+backups, and no guarantee of correctness until authorization enforcement is
+enabled with verified claims (ADR-0002 matrix approved, off by default pending
+D1) and single-tenant scoping is preserved (ADR-0003 accepted).
 
 **Status: NOT implemented — requires measurement + human sign-off.** Keep the
 single primary. Add an ADR before introducing replica routing, even if the
@@ -172,11 +173,12 @@ treated as a backup.
 **Current baseline.** Ollama is the only implemented provider:
 `LLM_PROVIDER=ollama` is the sole accepted value and any other value fails
 fast. Embeddings use `nomic-embed-text:latest`, generation uses `phi4:latest`,
-and the optional Compose profile keeps models in `ollama_data`. ADR-0006 remains
-"proposed — requires decision"; `docs/PROVIDERS.md` lists the
-policy, redaction, evaluation, behavioral-invariant and rollback requirements
-that are **not yet satisfied**. The provider abstraction is a configuration
-surface, not a second integration.
+and the optional Compose profile keeps models in `ollama_data`. ADR-0006 is
+accepted for v1 as local Ollama only; remote providers are not permitted by
+owner decision 2026-11-26. `docs/PROVIDERS.md` lists the policy, redaction,
+evaluation, behavioral-invariant and rollback requirements for any remote
+option, which are **not yet satisfied**. The provider abstraction is a
+configuration surface, not a second integration.
 
 **Trigger signals to look for.**
 
@@ -208,8 +210,9 @@ gate; different embedding dimensions forcing a full index rebuild; and silent
 answer drift if prompts/models/indexes are not versioned together.
 
 **Status: NOT implemented — requires measurement + human sign-off.** Keep local
-Ollama. No provider integration may be enabled until ADR-0006 is signed off and
-the gates in [DECISION_GATES.md](DECISION_GATES.md) pass.
+Ollama: ADR-0006 is accepted for v1 as Ollama-only, and remote providers are not
+permitted by owner decision 2026-11-26. Any change requires a superseding ADR and
+the gates in [DECISION_GATES.md](DECISION_GATES.md) to pass.
 
 ## Evidence and sign-off rules
 

@@ -158,9 +158,10 @@ for review, **not measured** pass/fail results.
    (bounded per-session history affects tail latency).
 3. Do **not** mix unsupported/ambiguous questions into the latency sample: they
    short-circuit by design. Test them separately as a correctness check.
-4. Record end-to-end p50/p95/p99, error/timeout rate, model-call counts and
-   errors, estimated tokens (quota is currently **not wired** into `/ask`), and
-   Ollama CPU/memory. PROPOSED p95 target: ≤ 15 s — **not measured**.
+4. Record end-to-end p50/p95/p99, error/timeout rate, model-call counts,
+   errors, estimated tokens (quota is wired into `/ask` via the `backend/rag.py`
+   quota decision when enabled) and Ollama CPU/memory. PROPOSED p95 target:
+   ≤ 15 s — **not measured**.
 5. Note that offline Recall@k figures in
    [`../RETRIEVAL_EXPERIMENTS.md`](../RETRIEVAL_EXPERIMENTS.md) are proxies, not
    latency or quality evidence for this run.
@@ -181,7 +182,8 @@ for review, **not measured** pass/fail results.
    `GET /api/v1/imports` → `POST /api/v1/imports/{id}/rollback` (rollback is
    idempotent). Keep the measured latency of each step separate.
 3. Do **not** run concurrent commits against the same table: imports write and
-   change cached data; cache invalidation on data change is not wired yet (see
+   change cached data; cache invalidation on data change is wired into
+   `backend/imports.py` and `backend/data_gen.py` after data mutations (see
    [`../CACHING.md`](../CACHING.md)). Concurrency belongs in preview/read paths.
 4. Record p50/p95/p99, validation row counts (`rows_skipped`), commit latency,
    rollback latency, error rate and DB connections. PROPOSED p95 targets: preview
@@ -198,7 +200,8 @@ for review, **not measured** pass/fail results.
    `429` with `code: "rate_limited"` and a `Retry-After` header.
 3. Confirm denied checks do not consume slots, and that health/docs paths remain
    exempt. Record the observed status mix; do not treat `429` as a capacity pass
-   or failure until identity is trustworthy (ADR-0002 is unsigned).
+   or failure until verified identity exists (ADR-0002 matrix approved
+   2026-11-26; enforcement is opt-in and off by default pending D1).
 
 ### S8 — Soak / error-budget observation
 
@@ -224,8 +227,8 @@ empty until a run exists; no values are pre-filled here.
 | Achieved RPS and in-flight count | Output, not a preset target; compare with the PROPOSED concurrency tiers |
 | `X-Request-ID` and error-body `request_id` for failures | Correlates with `[request_id=...]` backend logs and audit lines |
 | DB active/idle connections, waits, slow queries, `EXPLAIN (ANALYZE, BUFFERS)` | Validates the expected index paths in `docs/PERFORMANCE.md` |
-| Cache hit rate, entries, evictions, invalidations from `/metrics` **once wired** | Until then, use in-process `cache.stats()` in a harness and label the source; the `/metrics` route is not wired yet |
-| HTTP, readiness, model, retrieval and job counters from `/metrics` **once wired** | `backend/observability.py` defines these signals but no HTTP endpoint exposes them yet |
+| Cache hit rate, entries, evictions, invalidations from `/metrics` | `/metrics` and `/api/v1/metrics` are exposed by `backend/main.py`; `cache.stats()` in a harness remains a labelled in-process source |
+| HTTP, readiness, model, retrieval and job counters from `/metrics` | `backend/observability.py` defines these signals and `backend/main.py` exposes them via `/metrics` and `/api/v1/metrics` |
 | Model latency/errors/estimated tokens and Ollama resource use | Needed to approve `/ask` budgets and cost policy |
 | Job enqueue/start/completion times, retries, dead letters, queue depth | Needed for ADR-0005 sign-off; process-local today |
 | Host CPU/RAM/disk for `db`, `backend`, `ollama` | Required to attach results to agreed hardware |

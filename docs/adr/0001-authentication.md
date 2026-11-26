@@ -1,8 +1,8 @@
 # ADR-0001: Authentication (OIDC / OAuth2 integration)
 
-- **Status:** proposed — requires decision
+- **Status:** proposed — deferred by owner 2026-11-26; `AUTH_ENABLED=false` until IdP details and a JWT/JWKS library are chosen
 - **Date:** 2026-11-25
-- **Deciders:** human owner required
+- **Deciders:** human owner required (deferral recorded 2026-11-26)
 - **Roadmap reference:** Phase 4, "Identity" (P0)
 
 ## Context
