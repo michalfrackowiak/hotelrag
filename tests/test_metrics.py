@@ -82,34 +82,28 @@ def test_dashboard_metrics_and_rag_insights_agree(golden_df: pd.DataFrame) -> No
         zip(
             metrics.bookings_by_country(golden_df)["country"],
             metrics.bookings_by_country(golden_df)["bookings"],
+            strict=False,
         )
     )
-    parsed_geo = {
-        match.group(1): int(match.group(2)) for match in _matches(_COUNTRY_RE, texts)
-    }
+    parsed_geo = {match.group(1): int(match.group(2)) for match in _matches(_COUNTRY_RE, texts)}
     assert parsed_geo == expected_geo
 
     expected_adr = metrics.adr_by_hotel(golden_df).set_index("hotel")["mean"].to_dict()
-    parsed_adr = {
-        match.group(1): float(match.group(2)) for match in _matches(_ADR_RE, texts)
-    }
+    parsed_adr = {match.group(1): float(match.group(2)) for match in _matches(_ADR_RE, texts)}
     assert parsed_adr == pytest.approx(expected_adr, abs=0.01)
 
     expected_stay = metrics.stay_by_hotel(golden_df).set_index("hotel")["total_stay"].to_dict()
-    parsed_stay = {
-        match.group(1): float(match.group(2)) for match in _matches(_STAY_RE, texts)
-    }
+    parsed_stay = {match.group(1): float(match.group(2)) for match in _matches(_STAY_RE, texts)}
     assert parsed_stay == pytest.approx(expected_stay, abs=0.01)
 
     expected_months = dict(
         zip(
             metrics.monthly_bookings(golden_df)["month"],
             metrics.monthly_bookings(golden_df)["bookings"],
+            strict=False,
         )
     )
-    parsed_months = {
-        match.group(1): int(match.group(2)) for match in _matches(_MONTHLY_RE, texts)
-    }
+    parsed_months = {match.group(1): int(match.group(2)) for match in _matches(_MONTHLY_RE, texts)}
     assert parsed_months == expected_months
     assert len(_matches(_MONTHLY_RE, texts)) == len(metrics.MONTH_ORDER)
 
@@ -153,7 +147,10 @@ def test_grouping_metrics_match_golden_counts_and_means(
 ) -> None:
     """Country, ADR, stay and monthly values match the hand-computed fixture."""
     geo = metrics.bookings_by_country(golden_df)
-    assert dict(zip(geo["country"], geo["bookings"])) == golden_expected["geographical_dist"]
+    assert (
+        dict(zip(geo["country"], geo["bookings"], strict=False))
+        == golden_expected["geographical_dist"]
+    )
 
     adr = metrics.adr_by_hotel(golden_df).set_index("hotel")
     for hotel, values in golden_expected["adr_by_hotel"].items():
@@ -181,9 +178,7 @@ def test_month_number_fallback_never_crashes() -> None:
         assert metrics.month_number(value) == 1
 
 
-def test_null_and_blank_values_are_handled(
-    golden_df: pd.DataFrame, golden_expected: dict
-) -> None:
+def test_null_and_blank_values_are_handled(golden_df: pd.DataFrame, golden_expected: dict) -> None:
     """Blank countries are excluded and unknown periods still produce dates."""
     extra = pd.DataFrame(
         [
@@ -206,7 +201,7 @@ def test_null_and_blank_values_are_handled(
         extra[column] = value
 
     geo = metrics.bookings_by_country(pd.concat([golden_df, extra], ignore_index=True))
-    counts = dict(zip(geo["country"], geo["bookings"]))
+    counts = dict(zip(geo["country"], geo["bookings"], strict=False))
     assert set(counts) == set(golden_expected["geographical_dist"])
     assert counts["GBR"] == golden_expected["geographical_dist"]["GBR"] + 1
 
@@ -264,7 +259,7 @@ def test_empty_and_missing_columns_return_typed_results(
     ]
     for source in (empty_df, pd.DataFrame()):
         results = [function(source) for function in functions]
-        for frame, columns in zip(results[:-1], expected_columns[:-1]):
+        for frame, columns in zip(results[:-1], expected_columns[:-1], strict=False):
             assert frame.empty
             assert list(frame.columns) == columns
         monthly = results[-1]
@@ -301,8 +296,8 @@ def test_zero_stay_rows_are_kept_and_nan_stays_count_as_zero(
     )
 
     with_nan = golden_df.copy()
-    with_nan.loc[zero["row_index"], ["stays_in_week_nights", "stays_in_weekend_nights"]] = (
-        float("nan")
+    with_nan.loc[zero["row_index"], ["stays_in_week_nights", "stays_in_weekend_nights"]] = float(
+        "nan"
     )
     assert metrics.prepare_bookings(with_nan).iloc[zero["row_index"]]["total_stay"] == 0
 
@@ -323,8 +318,7 @@ def test_prepare_bookings_derives_revenue_without_mutating_input(
     assert "revenue" not in without_revenue.columns
     mask = without_revenue["adr"].notna()
     expected = without_revenue["adr"] * (
-        without_revenue["stays_in_week_nights"]
-        + without_revenue["stays_in_weekend_nights"]
+        without_revenue["stays_in_week_nights"] + without_revenue["stays_in_weekend_nights"]
     )
     assert derived.loc[mask, "revenue"].tolist() == pytest.approx(expected[mask].tolist())
     assert derived.loc[~mask, "revenue"].eq(0.0).all()

@@ -1,10 +1,12 @@
+import logging
+
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+
 import rag
 from data_gen import engine
 from schemas import HealthResponse, LivenessResponse
-import logging
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -37,9 +39,7 @@ def _readiness_response() -> JSONResponse:
         database_ready = True
     except Exception:
         # Log details server-side only; the client sees a safe status string.
-        logger.exception(
-            "Database readiness probe failed [request_id=%s]", _request_id_for_log()
-        )
+        logger.exception("Database readiness probe failed [request_id=%s]", _request_id_for_log())
         dependencies["database"] = "not available"
 
     # Import the module, not its current values: rag reassigns these globals on
@@ -48,9 +48,7 @@ def _readiness_response() -> JSONResponse:
     try:
         rag_ready = rag.is_ready()
     except Exception:
-        logger.exception(
-            "RAG readiness probe failed [request_id=%s]", _request_id_for_log()
-        )
+        logger.exception("RAG readiness probe failed [request_id=%s]", _request_id_for_log())
 
     dependencies["vector_store"] = "initialized" if rag_ready else "not initialized"
     dependencies["qa_chain"] = "initialized" if rag_ready else "not initialized"

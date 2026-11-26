@@ -6,7 +6,6 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}(?:-\d{2})?$")
 _VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
 
@@ -242,8 +241,7 @@ class AnalyticsFilters(BaseModel):
         if (
             self.arrival_date_from is not None
             and self.arrival_date_to is not None
-            and arrival_month_key(self.arrival_date_from)
-            > arrival_month_key(self.arrival_date_to)
+            and arrival_month_key(self.arrival_date_from) > arrival_month_key(self.arrival_date_to)
         ):
             raise ValueError("arrival_date_from must not be after arrival_date_to")
         return self
@@ -399,9 +397,7 @@ class AnalyticsResponse(BaseModel):
     kpi_summary: KpiSummary
 
 
-ComparisonKind = Literal[
-    "period_over_period", "year_over_year", "hotel", "country", "segment"
-]
+ComparisonKind = Literal["period_over_period", "year_over_year", "hotel", "country", "segment"]
 
 
 class ComparisonRequest(BaseModel):
@@ -428,25 +424,20 @@ class ComparisonRequest(BaseModel):
 
         normalized = value.strip() if isinstance(value, str) else value
         if normalized not in SUPPORTED_METRICS:
-            raise ValueError(
-                f"metric must be one of: {', '.join(SUPPORTED_METRICS)}"
-            )
+            raise ValueError(f"metric must be one of: {', '.join(SUPPORTED_METRICS)}")
         return normalized
 
     @model_validator(mode="after")
     def require_period_fields(self) -> "ComparisonRequest":
         """Make the time-based kinds fail validation when a year/month is missing."""
-        if self.kind == "year_over_year" and (
-            self.year is None or self.baseline_year is None
-        ):
+        if self.kind == "year_over_year" and (self.year is None or self.baseline_year is None):
             raise ValueError("year and baseline_year are required for year_over_year")
         if self.kind == "period_over_period" and any(
             value is None
             for value in (self.year, self.month, self.baseline_year, self.baseline_month)
         ):
             raise ValueError(
-                "year, month, baseline_year and baseline_month are required "
-                "for period_over_period"
+                "year, month, baseline_year and baseline_month are required for period_over_period"
             )
         return self
 

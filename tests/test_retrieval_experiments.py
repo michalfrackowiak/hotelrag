@@ -47,8 +47,14 @@ def test_ranking_is_deterministic() -> None:
 
     for strategy in experiments.STRATEGIES:
         for case in cases:
-            first = [document["doc_id"] for document in experiments.rank_documents(case, corpus, strategy)]
-            second = [document["doc_id"] for document in experiments.rank_documents(case, corpus, strategy)]
+            first = [
+                document["doc_id"]
+                for document in experiments.rank_documents(case, corpus, strategy)
+            ]
+            second = [
+                document["doc_id"]
+                for document in experiments.rank_documents(case, corpus, strategy)
+            ]
             assert first == second, f"{case['id']} / {strategy} is not deterministic"
 
     first_report = experiments.build_report(_cases(), _EVAL_SET)

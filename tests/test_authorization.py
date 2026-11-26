@@ -10,16 +10,16 @@ import asyncio
 import logging
 from typing import Any
 
+import authorization as authz
+import identity
 import pytest
+from authorization import Permission, Principal, Role
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-import authorization as authz
 import config
-import identity
-from authorization import Permission, Principal, Role
 
 
 class _FakeVerifier:
@@ -69,9 +69,7 @@ def _tiny_app(*permissions: Permission) -> FastAPI:
             },
         )
 
-    dependencies = [
-        Depends(authz.require_permission(permission)) for permission in permissions
-    ]
+    dependencies = [Depends(authz.require_permission(permission)) for permission in permissions]
 
     @app.get("/protected", dependencies=dependencies)
     async def _protected() -> dict[str, bool]:
@@ -210,9 +208,7 @@ def test_unknown_permissions_are_denied_even_for_administrators(permission: obje
         ("administrator viewer", None),
     ],
 )
-def test_role_matching_is_exact_and_case_insensitive(
-    raw: str, expected: Role | None
-) -> None:
+def test_role_matching_is_exact_and_case_insensitive(raw: str, expected: Role | None) -> None:
     assert authz._coerce_role(raw) is expected  # noqa: SLF001 - deliberate contract test
 
 
@@ -297,9 +293,7 @@ def test_unrecognized_verified_roles_fail_closed(
 
 def test_verified_highest_role_and_admin_alias(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(config.settings, "auth_enabled", True)
-    monkeypatch.setattr(
-        identity, "_verifier", _FakeVerifier(_verified(("viewer", "admin")))
-    )
+    monkeypatch.setattr(identity, "_verifier", _FakeVerifier(_verified(("viewer", "admin"))))
     assert _resolve_principal(None, None, "Bearer opaque").role is Role.ADMINISTRATOR
 
 
@@ -330,36 +324,26 @@ def _assert_unified(response: Any, status: int, code: str, detail: str) -> None:
 def test_viewer_allowed_and_privileged_denied(client: Any) -> None:
     viewer_app = client(Permission.ANALYTICS_READ)
     assert viewer_app.get("/protected").json() == {"ok": True}
-    assert viewer_app.get(
-        "/protected", headers={"X-User-Role": "analyst"}
-    ).status_code == 200
+    assert viewer_app.get("/protected", headers={"X-User-Role": "analyst"}).status_code == 200
 
     admin_app = client(Permission.ADMIN_AUDIT)
-    _assert_unified(
-        admin_app.get("/protected"), 403, "forbidden", authz.FORBIDDEN_DETAIL
-    )
-    assert admin_app.get(
-        "/protected", headers={"X-User-Role": "administrator"}
-    ).json() == {"ok": True}
-    assert admin_app.get(
-        "/protected", headers={"X-User-Role": "analyst"}
-    ).status_code == 403
+    _assert_unified(admin_app.get("/protected"), 403, "forbidden", authz.FORBIDDEN_DETAIL)
+    assert admin_app.get("/protected", headers={"X-User-Role": "administrator"}).json() == {
+        "ok": True
+    }
+    assert admin_app.get("/protected", headers={"X-User-Role": "analyst"}).status_code == 403
 
 
 def test_analyst_boundaries_and_invalid_header_deny(client: Any) -> None:
     export_app = client(Permission.EXPORT_CREATE)
-    assert export_app.get(
-        "/protected", headers={"X-User-Role": "analyst"}
-    ).json() == {"ok": True}
+    assert export_app.get("/protected", headers={"X-User-Role": "analyst"}).json() == {"ok": True}
     assert export_app.get("/protected").status_code == 403
 
     rollback_app = client(Permission.IMPORT_ROLLBACK)
-    assert rollback_app.get(
-        "/protected", headers={"X-User-Role": "analyst"}
-    ).status_code == 403
-    assert rollback_app.get(
-        "/protected", headers={"X-User-Role": "administrator"}
-    ).json() == {"ok": True}
+    assert rollback_app.get("/protected", headers={"X-User-Role": "analyst"}).status_code == 403
+    assert rollback_app.get("/protected", headers={"X-User-Role": "administrator"}).json() == {
+        "ok": True
+    }
 
     any_app = client(Permission.ASK_USE)
     _assert_unified(
@@ -394,9 +378,9 @@ def test_verified_claims_control_dependency_when_auth_enabled(
         authz.FORBIDDEN_DETAIL,
     )
     monkeypatch.setattr(identity, "_verifier", _FakeVerifier(_verified(("analyst",))))
-    assert export_app.get(
-        "/protected", headers={"Authorization": "Bearer opaque"}
-    ).json() == {"ok": True}
+    assert export_app.get("/protected", headers={"Authorization": "Bearer opaque"}).json() == {
+        "ok": True
+    }
     assert fake.tokens == ["opaque"]
 
 

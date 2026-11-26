@@ -91,17 +91,19 @@ injectable clock, not wall-clock strings.
 ```python
 from jobs import JobKind, JobQueue, JobRunner
 
-queue = JobQueue()                       # in-memory by default
+queue = JobQueue()  # in-memory by default
 runner = JobRunner(queue, poll_interval=0.25)
+
 
 def generate_report(payload: dict) -> dict:
     # Validate the payload; do the work; return a SMALL metadata summary.
     return {"format": "html", "row_count": 42}
 
+
 runner.register(JobKind.REPORT, generate_report)
-runner.start()                           # start/stop are idempotent
+runner.start()  # start/stop are idempotent
 # ... on shutdown:
-runner.stop()                            # bounded, graceful join
+runner.stop()  # bounded, graceful join
 ```
 
 - A handler receives a copy of the job payload and either returns a small

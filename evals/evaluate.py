@@ -14,8 +14,7 @@ import argparse
 import json
 import re
 import sys
-from collections import Counter
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -314,7 +313,7 @@ def build_report(
 
     return {
         "eval_set": str(set_path),
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "totals": {
             "cases": count,
             "unique_ids": unique_ids,

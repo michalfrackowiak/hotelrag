@@ -129,6 +129,7 @@ names. Register the router in `backend/main.py` alongside the other routers:
 
 ```python
 from sessions import router as sessions_router
+
 ...
 app.include_router(sessions_router, prefix=settings.api_prefix)
 ```

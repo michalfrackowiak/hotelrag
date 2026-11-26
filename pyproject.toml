@@ -40,7 +40,9 @@ extend-exclude = [
 select = ["E", "F", "I", "UP", "B"]
 # Line length is handled by the formatter; E501 would only duplicate/conflict
 # with it (and long strings/comments are intentionally left unwrapped).
-ignore = ["E501"]
+# B008 is a known FastAPI false positive: Depends()/File() are intentionally
+# used in parameter defaults so the framework can inject them.
+ignore = ["E501", "B008"]
 
 [tool.ruff.lint.isort]
 # Backend modules are imported flat (e.g. `from analytics import router`) and

@@ -163,8 +163,9 @@ Example for a shared object (inside a handler, after the store returns the
 view's owner):
 
 ```python
-if not enforce(principal.role, Permission.VIEWS_SHARE,
-               resource_owner=view.owner, caller_id=principal.caller_id):
+if not enforce(
+    principal.role, Permission.VIEWS_SHARE, resource_owner=view.owner, caller_id=principal.caller_id
+):
     raise HTTPException(status_code=403, detail="Insufficient role for this operation")
 ```
 

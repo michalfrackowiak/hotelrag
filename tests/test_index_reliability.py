@@ -102,9 +102,7 @@ class _IndexState:
                     target = Path(path)
                     target.mkdir(parents=True, exist_ok=True)
                     (target / "index.faiss").write_text(self.marker, encoding="utf-8")
-                    (target / "index.pkl").write_text(
-                        f"{self.marker}-pkl", encoding="utf-8"
-                    )
+                    (target / "index.pkl").write_text(f"{self.marker}-pkl", encoding="utf-8")
                     state.saves.append({"path": target, "marker": self.marker})
                 finally:
                     with state._guard:
@@ -124,19 +122,13 @@ class _IndexState:
         monkeypatch.setattr(
             rag, "create_history_aware_retriever", lambda llm, retriever, prompt: retriever
         )
-        monkeypatch.setattr(
-            rag, "create_stuff_documents_chain", lambda llm, prompt: _FakeQAChain()
-        )
+        monkeypatch.setattr(rag, "create_stuff_documents_chain", lambda llm, prompt: _FakeQAChain())
         monkeypatch.setattr(rag, "create_retrieval_chain", lambda retriever, chain: chain)
 
     def leftovers(self) -> list[str]:
         """Temporary/backup directories left in the index parent."""
         parent = self.index_dir.parent
-        return [
-            path.name
-            for path in parent.iterdir()
-            if path.name.startswith(".faiss-")
-        ]
+        return [path.name for path in parent.iterdir() if path.name.startswith(".faiss-")]
 
     def live_marker(self) -> str:
         return (self.index_dir / "index.faiss").read_text(encoding="utf-8")

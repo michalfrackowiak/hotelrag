@@ -26,19 +26,19 @@ import re
 import threading
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import abuse
 import pandas as pd
+import seed
 from fastapi import APIRouter, File, Header, HTTPException, UploadFile
+from models import Base
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, insert
 
-import abuse
-import seed
-from models import Base
 from schemas import ErrorResponse
 
 router = APIRouter()
@@ -53,6 +53,7 @@ def _invalidate_analytics_cache() -> None:
         cache.invalidate_on_data_change()
     except Exception:  # pragma: no cover - cache is optional at this boundary
         logger.debug("Analytics cache invalidation unavailable", exc_info=True)
+
 
 # --- Limits ------------------------------------------------------------------
 # A single upload is capped before parsing. The application-level body limit
@@ -419,9 +420,7 @@ def validate_rows(csv_text_or_path: str | Path) -> RowValidation:
         # above normally agree exactly, so this should not be reached.
         candidate_indexes = list(range(len(records)))
 
-    row_errors = [
-        error for index in sorted(errors_by_row) for error in errors_by_row[index]
-    ]
+    row_errors = [error for index in sorted(errors_by_row) for error in errors_by_row[index]]
     insert_records: list[dict[str, Any]] = []
     fingerprints: list[str] = []
     seen: dict[str, int] = {}
@@ -520,7 +519,7 @@ class _StoredImport:
 
 def _utcnow() -> datetime:
     """Return the current UTC time; isolated for testability."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class ImportHistory:
@@ -567,18 +566,14 @@ class ImportHistory:
             if stored is None:
                 raise UnknownImportError(MSG_NOT_FOUND)
             if stored.entry.rolled_back:
-                return RollbackResult(
-                    import_id=import_id, deleted=0, already_rolled_back=True
-                )
+                return RollbackResult(import_id=import_id, deleted=0, already_rolled_back=True)
             resolved = _resolve_engine(engine)
             deleted = _delete_ids(resolved, stored.inserted_ids)
             stored.entry.rolled_back = True
             stored.entry.rolled_back_at = _utcnow()
             stored.entry.rolled_back_by = user_id
             _invalidate_analytics_cache()
-            return RollbackResult(
-                import_id=import_id, deleted=deleted, already_rolled_back=False
-            )
+            return RollbackResult(import_id=import_id, deleted=deleted, already_rolled_back=False)
 
     def clear(self) -> None:
         """Drop all history (used when resetting in-process state)."""
@@ -764,7 +759,5 @@ async def rollback_import(
     except Exception:
         logger.exception("Import rollback failed")
         raise HTTPException(status_code=500, detail=MSG_ROLLBACK_FAILED) from None
-    abuse.audit_action(
-        "rollback", target_id=result.import_id, caller=_user_id(x_user_id)
-    )
+    abuse.audit_action("rollback", target_id=result.import_id, caller=_user_id(x_user_id))
     return result

@@ -1,6 +1,4 @@
-import logging
 import math
-from typing import List
 from urllib.parse import urlparse
 
 from pydantic import model_validator
@@ -136,7 +134,7 @@ class Settings(BaseSettings):
     rag_incremental_updates: bool = True
 
     # CORS
-    cors_origins: List[str] = ["http://localhost:8501"]
+    cors_origins: list[str] = ["http://localhost:8501"]
 
     # Dataset provenance (optional; defaults keep existing environments working)
     dataset_version: str = "dev"
@@ -180,11 +178,15 @@ class Settings(BaseSettings):
         if self.api_port < 1 or self.api_port > 65535:
             raise ValueError(f"API_PORT must be between 1 and 65535, got {self.api_port}")
         if not self.cors_origins:
-            raise ValueError('CORS_ORIGINS must contain at least one origin, e.g. \'["http://localhost:8501"]\'')
+            raise ValueError(
+                "CORS_ORIGINS must contain at least one origin, e.g. '[\"http://localhost:8501\"]'"
+            )
         for origin in self.cors_origins:
             parsed_origin = urlparse(origin)
             if parsed_origin.scheme not in {"http", "https"} or not parsed_origin.netloc:
-                raise ValueError(f"CORS_ORIGINS must contain valid absolute http(s) URLs, got {origin!r}")
+                raise ValueError(
+                    f"CORS_ORIGINS must contain valid absolute http(s) URLs, got {origin!r}"
+                )
         if self.log_level.upper() not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
             raise ValueError(
                 f"LOG_LEVEL must be one of DEBUG, INFO, WARNING, ERROR, CRITICAL, got {self.log_level}"
@@ -196,7 +198,10 @@ class Settings(BaseSettings):
                 f"got {self.observability_slow_request_ms}"
             )
         parsed_frontend_endpoint = urlparse(self.frontend_api_endpoint)
-        if parsed_frontend_endpoint.scheme not in {"http", "https"} or not parsed_frontend_endpoint.netloc:
+        if (
+            parsed_frontend_endpoint.scheme not in {"http", "https"}
+            or not parsed_frontend_endpoint.netloc
+        ):
             raise ValueError(
                 f"FRONTEND_API_ENDPOINT must be a valid absolute http(s) URL, got {self.frontend_api_endpoint!r}"
             )
@@ -258,10 +263,7 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"RAG_RETRIEVAL_K must be between 1 and 20, got {self.rag_retrieval_k}"
             )
-        if (
-            self.ollama_embedding_dimensions is not None
-            and self.ollama_embedding_dimensions <= 0
-        ):
+        if self.ollama_embedding_dimensions is not None and self.ollama_embedding_dimensions <= 0:
             raise ValueError(
                 "OLLAMA_EMBEDDING_DIMENSIONS must be a positive integer or unset, "
                 f"got {self.ollama_embedding_dimensions}"
@@ -324,8 +326,7 @@ class Settings(BaseSettings):
                 )
         if not 1 <= self.session_max_messages <= 1000:
             raise ValueError(
-                "SESSION_MAX_MESSAGES must be between 1 and 1000, "
-                f"got {self.session_max_messages}"
+                f"SESSION_MAX_MESSAGES must be between 1 and 1000, got {self.session_max_messages}"
             )
         if not 1 <= self.session_ttl_minutes <= 7 * 24 * 60:
             raise ValueError(
@@ -342,18 +343,17 @@ class Settings(BaseSettings):
                 "ANALYTICS_CACHE_MAX_ENTRIES must be between 1 and 100000, "
                 f"got {self.analytics_cache_max_entries}"
             )
-        for name, value in (
+        for field_name, field_value in (
             ("DATASET_VERSION", self.dataset_version),
             ("DATASET_SOURCE", self.dataset_source),
         ):
-            if not (value or "").strip():
-                raise ValueError(f"{name} must be a non-empty string")
+            if not (field_value or "").strip():
+                raise ValueError(f"{field_name} must be a non-empty string")
         # Normalize once so route checks can do a case-insensitive exact match.
         self.mutation_required_role = self.mutation_required_role.strip().lower()
         if not self.mutation_required_role or len(self.mutation_required_role) > 128:
             raise ValueError(
-                "MUTATION_REQUIRED_ROLE must be a non-empty string of at most "
-                "128 characters"
+                "MUTATION_REQUIRED_ROLE must be a non-empty string of at most 128 characters"
             )
         # Authentication (Phase 4 P0, ADR-0001). Error messages name FIELDS only:
         # deployment values are never logged, and no client secret is accepted.
@@ -401,8 +401,7 @@ class Settings(BaseSettings):
                 parsed = urlparse(getattr(self, field_name) or "")
                 if parsed.scheme != "https" or not parsed.netloc:
                     raise ValueError(
-                        f"{field_name.upper()} must be an absolute https URL when "
-                        "AUTH_ENABLED=true"
+                        f"{field_name.upper()} must be an absolute https URL when AUTH_ENABLED=true"
                     )
         optional_paths: set[str] = set()
         for path in self.auth_optional_paths or []:

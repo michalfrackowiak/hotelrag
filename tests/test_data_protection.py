@@ -20,9 +20,7 @@ _MODULE_NAME = "_data_protection_under_test"
 
 def _load_policy():
     """Import the stdlib-only policy module by file path."""
-    spec = importlib.util.spec_from_file_location(
-        _MODULE_NAME, _BACKEND_DIR / "data_protection.py"
-    )
+    spec = importlib.util.spec_from_file_location(_MODULE_NAME, _BACKEND_DIR / "data_protection.py")
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[_MODULE_NAME] = module
@@ -111,9 +109,7 @@ def test_redact_record_drops_unknown_and_non_exportable_fields() -> None:
 
 
 def test_redact_record_rounds_sensitive_money_values() -> None:
-    redacted = policy.redact_record(
-        {"adr": 123.45, "revenue": 999, "hotel": "Resort Hotel"}
-    )
+    redacted = policy.redact_record({"adr": 123.45, "revenue": 999, "hotel": "Resort Hotel"})
     assert redacted["adr"] == 120
     assert redacted["revenue"] == 1000
     assert redacted["hotel"] == "Resort Hotel"

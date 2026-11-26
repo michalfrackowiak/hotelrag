@@ -54,13 +54,10 @@ def helpers() -> dict:
         if isinstance(node, ast.FunctionDef) and node.name in _PURE_FUNCTIONS:
             nodes.append(node)
         elif isinstance(node, ast.Assign) and any(
-            isinstance(target, ast.Name) and target.id in _PURE_CONSTANTS
-            for target in node.targets
+            isinstance(target, ast.Name) and target.id in _PURE_CONSTANTS for target in node.targets
         ):
             nodes.append(node)
-    assert {node.name for node in nodes if isinstance(node, ast.FunctionDef)} == (
-        _PURE_FUNCTIONS
-    )
+    assert {node.name for node in nodes if isinstance(node, ast.FunctionDef)} == (_PURE_FUNCTIONS)
     namespace: dict = {}
     module = ast.Module(body=nodes, type_ignores=[])
     exec(compile(module, "<presentation-helpers>", "exec"), namespace)  # noqa: S102
@@ -177,9 +174,7 @@ def test_convert_unknown_type_is_a_no_op(helpers) -> None:
 
 
 def test_prepare_figure_converts_type_and_preserves_provenance(helpers) -> None:
-    prepared = helpers["_prepare_figure"](
-        _figure_json(_line_figure()), "Bar", "None"
-    )
+    prepared = helpers["_prepare_figure"](_figure_json(_line_figure()), "Bar", "None")
     figure = json.loads(prepared)
 
     assert figure["data"][0]["type"] == "bar"
@@ -225,7 +220,10 @@ def test_sort_keeps_missing_values_last(helpers, option, expected_x) -> None:
     ordered = helpers["_sorted_traces"](traces, option)
 
     assert ordered[0]["x"] == expected_x
-    assert ordered[0]["y"] == [traces[0]["y"][traces[0]["x"].index(value)] if value is not None else 0 for value in expected_x]
+    assert ordered[0]["y"] == [
+        traces[0]["y"][traces[0]["x"].index(value)] if value is not None else 0
+        for value in expected_x
+    ]
 
 
 def test_sort_y_descending_uses_y_axis(helpers) -> None:
@@ -267,9 +265,7 @@ def test_sort_handles_empty_input(helpers) -> None:
 
 
 def test_prepare_figure_applies_sort_to_figure_json(helpers) -> None:
-    prepared = helpers["_prepare_figure"](
-        _figure_json(_line_figure()), "Original", "Y descending"
-    )
+    prepared = helpers["_prepare_figure"](_figure_json(_line_figure()), "Original", "Y descending")
     trace = json.loads(prepared)["data"][0]
 
     assert trace["type"] == "scatter"
@@ -283,9 +279,7 @@ def test_prepare_figure_applies_sort_to_figure_json(helpers) -> None:
 
 
 def test_table_data_single_series_uses_axis_labels(helpers) -> None:
-    columns, rows, truncated = helpers["_table_data"](
-        _figure_json(_line_figure())
-    )
+    columns, rows, truncated = helpers["_table_data"](_figure_json(_line_figure()))
 
     assert columns == ["Date", "Total Revenue (€)"]
     assert rows == [
@@ -371,9 +365,7 @@ def test_table_data_handles_empty_or_invalid_figures(helpers) -> None:
 
 
 def test_table_data_uses_sorted_prepared_figure(helpers) -> None:
-    prepared = helpers["_prepare_figure"](
-        _figure_json(_line_figure()), "Original", "Y ascending"
-    )
+    prepared = helpers["_prepare_figure"](_figure_json(_line_figure()), "Original", "Y ascending")
     _, rows, _ = helpers["_table_data"](prepared)
 
     assert [row[0] for row in rows] == ["2015-01", "2015-03", "2015-02"]
@@ -449,9 +441,7 @@ def test_chart_csv_escapes_values_containing_commas(helpers) -> None:
 
 
 def test_chart_caption_describes_metric_dimensions_period_and_filters(helpers) -> None:
-    caption = helpers["_chart_caption"](
-        "Revenue Trends", _line_figure(), {"hotel": "City Hotel"}
-    )
+    caption = helpers["_chart_caption"]("Revenue Trends", _line_figure(), {"hotel": "City Hotel"})
 
     assert "Revenue Trends" in caption
     assert "Metric: total_revenue" in caption

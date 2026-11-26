@@ -77,12 +77,9 @@ def test_period_over_period_cancellation_rate_matches_golden(
     golden_df: pd.DataFrame, golden_expected: dict
 ) -> None:
     """July 2015's 1/3 cancellation rate is compared with April 2015's 1/2."""
-    result = comparisons.period_over_period(
-        golden_df, "cancellation_rate", 2015, 7, 2015, 4
-    )
+    result = comparisons.period_over_period(golden_df, "cancellation_rate", 2015, 7, 2015, 4)
     golden_rates = {
-        row["date"]: row["cancellation_rate"]
-        for row in golden_expected["cancellation_by_period"]
+        row["date"]: row["cancellation_rate"] for row in golden_expected["cancellation_by_period"]
     }
 
     assert result["kind"] == "period_over_period"
@@ -276,9 +273,7 @@ def test_compare_endpoint_reports_unavailable_segment_safely(
     """A dimension absent from the data returns an empty, explicit result."""
     patch_read_sql(golden_df.drop(columns=["market_segment"]))
 
-    response = client.post(
-        f"{_API}/compare", json={"metric": "revenue", "kind": "segment"}
-    )
+    response = client.post(f"{_API}/compare", json={"metric": "revenue", "kind": "segment"})
 
     assert response.status_code == 200
     result = response.json()["result"]
@@ -308,9 +303,7 @@ def test_compare_endpoint_returns_404_for_empty_data(
     """Empty filtered data uses the same safe 404 as the analytics endpoint."""
     patch_read_sql(empty_df)
 
-    response = client.post(
-        f"{_API}/compare", json={"metric": "revenue", "kind": "country"}
-    )
+    response = client.post(f"{_API}/compare", json={"metric": "revenue", "kind": "country"})
 
     assert response.status_code == 404
     body = response.json()
@@ -330,9 +323,7 @@ def test_compare_endpoint_does_not_leak_database_errors(
 
     monkeypatch.setattr(main.repository.pd, "read_sql", _explode)
 
-    response = client.post(
-        f"{_API}/compare", json={"metric": "revenue", "kind": "hotel"}
-    )
+    response = client.post(f"{_API}/compare", json={"metric": "revenue", "kind": "hotel"})
 
     assert response.status_code == 500
     body = response.json()
@@ -342,9 +333,7 @@ def test_compare_endpoint_does_not_leak_database_errors(
     assert secret not in response.text
 
 
-def test_endpoint_coroutine_is_directly_callable(
-    patch_read_sql, golden_df: pd.DataFrame
-) -> None:
+def test_endpoint_coroutine_is_directly_callable(patch_read_sql, golden_df: pd.DataFrame) -> None:
     """The coroutine can be exercised like the analytics endpoint's tests do."""
     from schemas import ComparisonRequest
 

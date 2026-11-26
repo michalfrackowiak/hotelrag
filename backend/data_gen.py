@@ -1,18 +1,19 @@
-import psycopg2
+import logging
+import random
 import select
 import threading
 import time
-import pandas as pd
-import random
-import logging
-from typing import Annotated
+from typing import Annotated, cast
 from uuid import uuid4
+
+import abuse
+import pandas as pd
+import psycopg2
 from fastapi import APIRouter, Header, HTTPException
 from sqlalchemy import create_engine
 
-import abuse
 from config import settings
-from schemas import GenerateDataResponse, ErrorResponse
+from schemas import ErrorResponse, GenerateDataResponse
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -26,6 +27,7 @@ def _invalidate_analytics_cache() -> None:
         cache.invalidate_on_data_change()
     except Exception:  # pragma: no cover - cache is optional at this boundary
         logger.debug("Analytics cache invalidation unavailable", exc_info=True)
+
 
 # Stable, client-safe details for the development-only generator. They never
 # include configured role names, secrets, or internal exception text.
@@ -50,9 +52,7 @@ class NotificationDebouncer:
 
     def __init__(self, debounce_seconds: float | None = None) -> None:
         self._debounce_seconds = (
-            settings.rag_rebuild_debounce_seconds
-            if debounce_seconds is None
-            else debounce_seconds
+            settings.rag_rebuild_debounce_seconds if debounce_seconds is None else debounce_seconds
         )
         self._condition = threading.Condition()
         self._payloads: list[str] = []
@@ -112,11 +112,11 @@ def apply_notification_batch(payloads: list[str]) -> None:
         # A failed background rebuild must not kill the listener, but it must
         # be logged rather than silently ignored.
         logger.exception(
-            "Background insight rebuild failed for %d notification(s) "
-            "[correlation_id=%s]",
+            "Background insight rebuild failed for %d notification(s) [correlation_id=%s]",
             len(payloads),
             batch_id,
         )
+
 
 # Shared engine built from environment-based settings
 DATABASE_URL = settings.database_url
@@ -125,6 +125,7 @@ engine = create_engine(
     # libpq requires an integer number of seconds in the conninfo string.
     connect_args={"connect_timeout": int(settings.database_connect_timeout_seconds)},
 )
+
 
 @router.post(
     "/generate-data",
@@ -160,16 +161,33 @@ async def generate_synthetic_record(
         "is_canceled": random.choice([0, 1]),
         "lead_time": random.randint(1, 200),
         "arrival_date_year": random.choice([2015, 2016, 2017]),
-        "arrival_date_month": random.choice([
-            "January", "February", "March", "April", "May", "June",
-            "July", "August", "September", "October", "November", "December"
-        ]),
+        "arrival_date_month": random.choice(
+            [
+                "January",
+                "February",
+                "March",
+                "April",
+                "May",
+                "June",
+                "July",
+                "August",
+                "September",
+                "October",
+                "November",
+                "December",
+            ]
+        ),
         "adr": round(random.uniform(50, 300), 2),
         "stays_in_week_nights": random.randint(0, 10),
         "stays_in_weekend_nights": random.randint(0, 5),
-        "country": random.choice(["PRT", "GBR", "USA", "FRA", "ESP"])
+        "country": random.choice(["PRT", "GBR", "USA", "FRA", "ESP"]),
     }
-    new_record["revenue"] = new_record["adr"] * (new_record["stays_in_week_nights"] + new_record["stays_in_weekend_nights"])
+    # Cast the known numeric cells rather than precomputing them: the dict
+    # literal's evaluation order determines the generated row's random values.
+    adr = cast(float, new_record["adr"])
+    week_nights = cast(int, new_record["stays_in_week_nights"])
+    weekend_nights = cast(int, new_record["stays_in_weekend_nights"])
+    new_record["revenue"] = adr * (week_nights + weekend_nights)
     pd.DataFrame([new_record]).to_sql("hotel_bookings", con=engine, if_exists="append", index=False)
     logger.info(f"Inserted new record: {new_record}")
     _invalidate_analytics_cache()
@@ -177,6 +195,7 @@ async def generate_synthetic_record(
     # row (and the header-based role gate) never enter an audit line.
     abuse.audit_action("synthetic_generate", caller=None)
     return {"message": "New data record generated successfully."}
+
 
 def listen_to_notifications():
     conn = None
@@ -189,14 +208,13 @@ def listen_to_notifications():
             user=settings.database_user,
             password=settings.database_password,
             host=settings.database_host,
-            port=settings.database_port
+            port=settings.database_port,
         )
         conn.set_isolation_level(psycopg2.extensions.ISOLATION_LEVEL_AUTOCOMMIT)
         cur = conn.cursor()
         cur.execute("LISTEN new_data;")
         logger.info(
-            "Listening for new data notifications on channel 'new_data' "
-            "[correlation_id=%s]",
+            "Listening for new data notifications on channel 'new_data' [correlation_id=%s]",
             listener_id,
         )
         debouncer = NotificationDebouncer()
@@ -204,7 +222,7 @@ def listen_to_notifications():
             # Poll briefly so shutdown does not wait for a notification. Once a
             # batch is pending, wake in time to flush at the quiet-period end.
             due_in = debouncer.seconds_until_flush()
-            timeout = _LISTENER_POLL_TIMEOUT_SECONDS
+            timeout: float = _LISTENER_POLL_TIMEOUT_SECONDS
             if due_in is not None:
                 timeout = min(timeout, due_in)
             if select.select([conn], [], [], timeout) != ([], [], []):
@@ -214,7 +232,8 @@ def listen_to_notifications():
                     notification_id = uuid4().hex
                     logger.info(
                         "Received notification [correlation_id=%s]: %s",
-                        notification_id, notify.payload,
+                        notification_id,
+                        notify.payload,
                     )
                     debouncer.add(notify.payload)
             payloads = debouncer.flush_due()
@@ -225,9 +244,7 @@ def listen_to_notifications():
         if pending is not None:
             apply_notification_batch(pending)
     except Exception as e:
-        logger.error(
-            "Notification listener error [correlation_id=%s]: %s", listener_id, e
-        )
+        logger.error("Notification listener error [correlation_id=%s]: %s", listener_id, e)
     finally:
         # Always release the listener connection, including on errors.
         if cur is not None:
@@ -235,20 +252,21 @@ def listen_to_notifications():
                 cur.close()
             except Exception as e:
                 logger.error(
-                    "Failed to close notification listener cursor "
-                    "[correlation_id=%s]: %s",
-                    listener_id, e,
+                    "Failed to close notification listener cursor [correlation_id=%s]: %s",
+                    listener_id,
+                    e,
                 )
         if conn is not None:
             try:
                 conn.close()
             except Exception as e:
                 logger.error(
-                    "Failed to close notification listener connection "
-                    "[correlation_id=%s]: %s",
-                    listener_id, e,
+                    "Failed to close notification listener connection [correlation_id=%s]: %s",
+                    listener_id,
+                    e,
                 )
         logger.info("Notification listener stopped [correlation_id=%s].", listener_id)
+
 
 def start_notification_listener():
     global _listener_thread
@@ -263,6 +281,7 @@ def start_notification_listener():
     _listener_thread = threading.Thread(target=listen_to_notifications, daemon=True)
     _listener_thread.start()
     logger.info("Notification listener thread started [correlation_id=%s].", start_id)
+
 
 def stop_notification_listener():
     """Signal the listener to stop and wait briefly for its thread to exit."""

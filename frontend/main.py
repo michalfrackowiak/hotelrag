@@ -3,13 +3,12 @@ import io
 import json
 import math
 import os
-
-import streamlit as st
-import requests
-import plotly.io as pio
 from datetime import datetime
 from uuid import uuid4
 
+import plotly.io as pio
+import requests
+import streamlit as st
 from api_client import api_error_message, get_api_endpoint, get_request_timeout
 from i18n import language_note, t
 
@@ -61,13 +60,24 @@ REQUEST_TIMEOUT = get_request_timeout()
 
 
 _CHART_OPTIONS = (
-    "All Charts", "Revenue Trends", "Cancellation Rate",
-    "Geographical Distribution", "Monthly Booking Trends",
-    "Lead Time Trends", "ADR Distribution", "Stay Duration"
+    "All Charts",
+    "Revenue Trends",
+    "Cancellation Rate",
+    "Geographical Distribution",
+    "Monthly Booking Trends",
+    "Lead Time Trends",
+    "ADR Distribution",
+    "Stay Duration",
 )
 _COMPARE_METRICS = (
-    "revenue", "cancellation_rate", "adr", "lead_time",
-    "bookings", "avg_stay", "revpar", "occupancy",
+    "revenue",
+    "cancellation_rate",
+    "adr",
+    "lead_time",
+    "bookings",
+    "avg_stay",
+    "revpar",
+    "occupancy",
 )
 _COMPARE_KINDS = ("year_over_year", "period_over_period", "hotel", "country", "segment")
 
@@ -86,8 +96,12 @@ _FILTER_WIDGET_KEYS = {
     "dataset_version": "filter_dataset_version",
 }
 _TEXT_FILTER_FIELDS = (
-    "hotel", "country", "market_segment", "dataset_version",
-    "arrival_date_from", "arrival_date_to",
+    "hotel",
+    "country",
+    "market_segment",
+    "dataset_version",
+    "arrival_date_from",
+    "arrival_date_to",
 )
 _MONTH_OPTIONS = (None, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
 _CANCELED_OPTIONS = (None, 0, 1)
@@ -210,9 +224,10 @@ def _sorted_traces(traces: object, sort_option: object) -> list[dict]:
         return copies
     present = [index for index, value in enumerate(reference) if value is not None]
     missing = [index for index, value in enumerate(reference) if value is None]
-    order = sorted(
-        present, key=lambda index: _axis_sort_key(reference[index]), reverse=reverse
-    ) + missing
+    order = (
+        sorted(present, key=lambda index: _axis_sort_key(reference[index]), reverse=reverse)
+        + missing
+    )
     for trace in copies:
         for field in _POINT_ARRAY_FIELDS:
             values = trace.get(field)
@@ -272,9 +287,7 @@ def _table_data(chart_json: object, max_rows: int = 50) -> tuple[list, list, boo
     figure = _figure_from_json(chart_json)
     if figure is None:
         return [], [], False
-    traces = [
-        trace for trace in _figure_traces(figure) if isinstance(trace.get("y"), list)
-    ]
+    traces = [trace for trace in _figure_traces(figure) if isinstance(trace.get("y"), list)]
     if not traces:
         return [], [], False
     x_label, y_label = _axis_labels(figure)
@@ -287,20 +300,13 @@ def _table_data(chart_json: object, max_rows: int = 50) -> tuple[list, list, boo
 
     if len(traces) == 1:
         columns = [x_label, y_label]
-        rows = [
-            [x, y] for x, y in zip(_x_values(traces[0]), traces[0]["y"])
-        ]
+        rows = [[x, y] for x, y in zip(_x_values(traces[0]), traces[0]["y"], strict=False)]
     else:
         x_values = [_x_values(trace) for trace in traces]
         if all(values == x_values[0] for values in x_values):
-            columns = [x_label] + [
-                _series_name(trace, index) for index, trace in enumerate(traces)
-            ]
+            columns = [x_label] + [_series_name(trace, index) for index, trace in enumerate(traces)]
             rows = [
-                [x] + [
-                    trace["y"][index] if index < len(trace["y"]) else None
-                    for trace in traces
-                ]
+                [x] + [trace["y"][index] if index < len(trace["y"]) else None for trace in traces]
                 for index, x in enumerate(x_values[0])
             ]
         else:
@@ -308,7 +314,7 @@ def _table_data(chart_json: object, max_rows: int = 50) -> tuple[list, list, boo
             rows = [
                 [x, _series_name(trace, index), y]
                 for index, trace in enumerate(traces)
-                for x, y in zip(x_values[index], trace["y"])
+                for x, y in zip(x_values[index], trace["y"], strict=False)
             ]
     truncated = len(rows) > max_rows
     return columns, rows[:max_rows], truncated
@@ -322,9 +328,7 @@ def _safe_json(value: object) -> str:
         return str(value)
 
 
-def _chart_csv(
-    chart_json: object, filters: object = None, chart_title: str = "Chart"
-) -> bytes:
+def _chart_csv(chart_json: object, filters: object = None, chart_title: str = "Chart") -> bytes:
     """Build a UTF-8 CSV of a chart's x/y data with provenance metadata.
 
     Metadata rows mirror ``docs/EXPORT.md``: each begins with ``#`` in the first
@@ -353,9 +357,7 @@ def _chart_csv(
     for key, value in metadata:
         writer.writerow(["#", f"{key}: {value}"])
     if truncated:
-        writer.writerow(
-            ["#", f"note: showing the first {len(rows)} data points only"]
-        )
+        writer.writerow(["#", f"note: showing the first {len(rows)} data points only"])
     writer.writerow(columns or ["x", "y"])
     for row in rows:
         writer.writerow(row)
@@ -366,9 +368,7 @@ def _chart_csv(
 
 def _chart_filename(chart_title: object) -> str:
     """Build a safe, input-independent CSV filename from a chart title."""
-    slug = "".join(
-        char.lower() if char.isalnum() else "_" for char in str(chart_title)
-    )
+    slug = "".join(char.lower() if char.isalnum() else "_" for char in str(chart_title))
     parts = [part for part in slug.split("_") if part]
     return f"{(('_'.join(parts)) or 'chart')[:60]}.csv"
 
@@ -388,9 +388,7 @@ def _chart_caption(chart_title: object, figure: object, filters: object = None) 
         parts.append("Period: " + period)
     active = filters if isinstance(filters, dict) and filters else meta.get("filters")
     if isinstance(active, dict) and active:
-        parts.append(
-            "Filters: " + ", ".join(f"{key}={value}" for key, value in active.items())
-        )
+        parts.append("Filters: " + ", ".join(f"{key}={value}" for key, value in active.items()))
     else:
         parts.append("Filters: none (all bookings)")
     return " · ".join(parts)
@@ -398,9 +396,7 @@ def _chart_caption(chart_title: object, figure: object, filters: object = None) 
 
 def _chart_widget_slug(chart_title: object) -> str:
     """Stable, unique widget-key fragment for a chart title."""
-    slug = "".join(
-        char.lower() if char.isalnum() else "_" for char in str(chart_title)
-    )
+    slug = "".join(char.lower() if char.isalnum() else "_" for char in str(chart_title))
     return "_".join(part for part in slug.split("_") if part) or "chart"
 
 
@@ -454,7 +450,7 @@ def _render_chart(chart_title: str, chart_json: object, active_filters: dict) ->
     st.caption(_chart_caption(chart_title, _figure_from_json(prepared_json), active_filters))
     if rows:
         st.dataframe(
-            [dict(zip(columns, row)) for row in rows],
+            [dict(zip(columns, row, strict=False)) for row in rows],
             use_container_width=True,
             hide_index=True,
         )
@@ -526,8 +522,7 @@ def _apply_view_filters_to_widgets(filters: dict) -> None:
         elif field in ("month_from", "month_to"):
             st.session_state[key] = (
                 value
-                if isinstance(value, int) and not isinstance(value, bool)
-                and 1 <= value <= 12
+                if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 12
                 else None
             )
         else:
@@ -625,7 +620,7 @@ def _render_kpi_strip(summary: object) -> None:
     for start in range(0, len(items), _KPI_COLUMNS_PER_ROW):
         row_items = items[start : start + _KPI_COLUMNS_PER_ROW]
         columns = st.columns(len(row_items))
-        for column, (label, value) in zip(columns, row_items):
+        for column, (label, value) in zip(columns, row_items, strict=False):
             column.metric(label, value)
 
 
@@ -672,9 +667,7 @@ def _fetch_source_rows(citation: dict) -> dict:
         payload = response.json()
     except ValueError:
         return {"error": t("error.response_unreadable")}
-    return (
-        payload if isinstance(payload, dict) else {"error": "Source rows response was invalid."}
-    )
+    return payload if isinstance(payload, dict) else {"error": "Source rows response was invalid."}
 
 
 def _render_source_rows(detail: object) -> None:
@@ -702,7 +695,9 @@ def _render_source_rows(detail: object) -> None:
     count = detail.get("count")
     total = count if isinstance(count, int) and not isinstance(count, bool) else None
     limit = detail.get("limit")
-    page_limit = limit if isinstance(limit, int) and not isinstance(limit, bool) else _SOURCE_PAGE_SIZE
+    page_limit = (
+        limit if isinstance(limit, int) and not isinstance(limit, bool) else _SOURCE_PAGE_SIZE
+    )
     shown = f"{len(rows)} of {total if total is not None else 'unknown'}"
     st.caption(f"Showing {shown} matching rows (page limit {page_limit}).")
     if rows:
@@ -786,9 +781,7 @@ def _saved_view_headers() -> dict[str, str]:
     return {"X-User-ID": (user_id or "anonymous").strip() or "anonymous"}
 
 
-def _saved_view_request(
-    method: str, path: str, **kwargs
-) -> requests.Response | None:
+def _saved_view_request(method: str, path: str, **kwargs) -> requests.Response | None:
     """Call a saved-view endpoint, showing a safe error and returning None on failure."""
     try:
         response = requests.request(
@@ -1036,9 +1029,7 @@ with st.sidebar:
                         # Older or partial backends may omit a chart; omit it
                         # rather than raising on a missing response key.
                         st.session_state["charts"] = {
-                            title: payload
-                            for title, payload in chart_payloads.items()
-                            if payload
+                            title: payload for title, payload in chart_payloads.items() if payload
                         }
                         st.session_state["kpi_summary"] = data.get("kpi_summary")
                         st.success(t("success.analytics"))
@@ -1112,9 +1103,7 @@ with st.sidebar:
                     help=t("compare.baseline_month.help"),
                 )
 
-        if st.button(
-            t("action.compare"), key="compare_run", help=t("action.compare.help")
-        ):
+        if st.button(t("action.compare"), key="compare_run", help=t("action.compare.help")):
             payload = {"metric": compare_metric, "kind": compare_kind}
             if year is not None:
                 payload["year"] = int(year)
@@ -1231,9 +1220,7 @@ with st.sidebar:
             key="saved_views_user_id",
             help=t("saved.user_id.help"),
         )
-        if st.button(
-            t("saved.refresh"), key="saved_views_refresh", help=t("saved.refresh.help")
-        ):
+        if st.button(t("saved.refresh"), key="saved_views_refresh", help=t("saved.refresh.help")):
             _refresh_saved_views()
         elif st.session_state.get("saved_views_list") is None:
             _refresh_saved_views()
@@ -1241,9 +1228,7 @@ with st.sidebar:
         view_name = st.text_input(
             t("saved.name"), key="saved_view_name", max_chars=100, help=t("saved.name.help")
         )
-        if st.button(
-            t("saved.save"), key="saved_view_save", help=t("saved.save.help")
-        ):
+        if st.button(t("saved.save"), key="saved_view_save", help=t("saved.save.help")):
             filters = st.session_state.get("saved_view_filters")
             response = _saved_view_request(
                 "POST",
@@ -1270,9 +1255,7 @@ with st.sidebar:
             st.info(t("saved.empty"))
 
         for saved_view in available_views:
-            if not isinstance(saved_view, dict) or not isinstance(
-                saved_view.get("id"), str
-            ):
+            if not isinstance(saved_view, dict) or not isinstance(saved_view.get("id"), str):
                 continue
             view_id = saved_view["id"]
             name = saved_view.get("name") or "Untitled view"
@@ -1299,9 +1282,7 @@ with st.sidebar:
                     key=f"view_duplicate_{view_id}",
                     help=t("saved.duplicate.help"),
                 ):
-                    response = _saved_view_request(
-                        "POST", f"/views/{view_id}/duplicate", json={}
-                    )
+                    response = _saved_view_request("POST", f"/views/{view_id}/duplicate", json={})
                     if response is not None:
                         st.success("View duplicated.")
                         _refresh_saved_views()
@@ -1363,9 +1344,7 @@ with st.sidebar:
         if not conversations:
             st.info(t("conversations.empty"))
         for conversation in conversations:
-            if not isinstance(conversation, dict) or not isinstance(
-                conversation.get("id"), str
-            ):
+            if not isinstance(conversation, dict) or not isinstance(conversation.get("id"), str):
                 continue
             conversation_id = conversation["id"]
             title = conversation.get("title") or "Untitled conversation"
@@ -1409,9 +1388,7 @@ with st.sidebar:
                     key=f"conversation_delete_{conversation_id}",
                     help=t("conversations.delete.help"),
                 ):
-                    response = _conversation_request(
-                        "DELETE", f"/conversations/{conversation_id}"
-                    )
+                    response = _conversation_request("DELETE", f"/conversations/{conversation_id}")
                     if response is not None:
                         if st.session_state.get("session_id") == conversation_id:
                             _new_conversation()
@@ -1425,9 +1402,7 @@ st.subheader(t("dashboard.heading"))
 _active_filters = _active_view_filters()
 st.markdown(t("dashboard.active_filters"))
 if _active_filters:
-    active_label = " · ".join(
-        f"**{key}** = {value}" for key, value in _active_filters.items()
-    )
+    active_label = " · ".join(f"**{key}** = {value}" for key, value in _active_filters.items())
     st.info(active_label)
 else:
     st.caption(t("dashboard.no_filters"))
@@ -1452,9 +1427,7 @@ _render_comparison(st.session_state.get("compare_result"))
 
 # ---- CHAT SECTION ----
 st.subheader(t("chat.heading"))
-if st.button(
-    t("chat.new"), key="chat_new", help=t("chat.new.help")
-):
+if st.button(t("chat.new"), key="chat_new", help=t("chat.new.help")):
     _new_conversation()
     _refresh_conversations()
 

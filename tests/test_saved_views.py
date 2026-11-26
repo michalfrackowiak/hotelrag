@@ -101,8 +101,11 @@ def test_store_create_list_get_and_update(store: views.ViewStore) -> None:
     assert store.get(first["id"], "alice")["name"] == "Revenue"
 
     updated = store.update(
-        first["id"], "alice", name="Renamed",
-        filters={"month_from": 3}, selected_chart="All Charts",
+        first["id"],
+        "alice",
+        name="Renamed",
+        filters={"month_from": 3},
+        selected_chart="All Charts",
     )
     assert updated["name"] == "Renamed"
     assert updated["filters"] == {"month_from": 3}
@@ -125,9 +128,7 @@ def test_store_fields_set_lets_explicit_nulls_clear(store: views.ViewStore) -> N
     assert cleared_chart["filters"] == {"country": "PT"}
     assert cleared_chart["name"] == "Original"
 
-    cleared_filters = store.update(
-        view["id"], "alice", filters=None, fields_set={"filters"}
-    )
+    cleared_filters = store.update(view["id"], "alice", filters=None, fields_set={"filters"})
     assert cleared_filters["filters"] == {}
     assert cleared_filters["selected_chart"] is None
 
@@ -250,9 +251,7 @@ def test_api_full_crud_flow(client: TestClient, store: views.ViewStore) -> None:
     deleted = client.delete(f"{_API}/views/{view_id}", headers=_auth("alice"))
     assert deleted.status_code == 200
     assert deleted.json() == {"deleted": True}
-    _assert_error(
-        client.get(f"{_API}/views/{view_id}", headers=_auth("alice")), 404, "not_found"
-    )
+    _assert_error(client.get(f"{_API}/views/{view_id}", headers=_auth("alice")), 404, "not_found")
 
 
 def test_api_explicit_null_clears_filters_and_chart(
@@ -277,9 +276,7 @@ def test_api_null_name_is_rejected(client: TestClient, store: views.ViewStore) -
     view = _create(client)
 
     body = _assert_error(
-        client.put(
-            f"{_API}/views/{view['id']}", headers=_auth("alice"), json={"name": None}
-        ),
+        client.put(f"{_API}/views/{view['id']}", headers=_auth("alice"), json={"name": None}),
         422,
         "validation_error",
     )
@@ -297,9 +294,7 @@ def test_api_other_user_cannot_rename_delete_or_share(
     view_id = view["id"]
 
     forbidden = [
-        client.put(
-            f"{_API}/views/{view_id}", headers=_auth("mallory"), json={"name": "Hijacked"}
-        ),
+        client.put(f"{_API}/views/{view_id}", headers=_auth("mallory"), json={"name": "Hijacked"}),
         client.patch(
             f"{_API}/views/{view_id}/share",
             headers=_auth("mallory"),
@@ -314,9 +309,7 @@ def test_api_other_user_cannot_rename_delete_or_share(
 
     # A private view cannot even be duplicated by another user.
     _assert_error(
-        client.post(
-            f"{_API}/views/{view_id}/duplicate", headers=_auth("mallory"), json={}
-        ),
+        client.post(f"{_API}/views/{view_id}/duplicate", headers=_auth("mallory"), json={}),
         404,
         "not_found",
     )
@@ -353,9 +346,9 @@ def test_api_shared_view_is_readable_and_duplicable_by_others(
     assert copy["filters"] == fetched.json()["filters"]
 
     copy_path = f"{_API}/views/{copy['id']}"
-    assert client.put(
-        copy_path, headers=_auth("bob"), json={"name": "Bob renamed"}
-    ).status_code == 200
+    assert (
+        client.put(copy_path, headers=_auth("bob"), json={"name": "Bob renamed"}).status_code == 200
+    )
     assert client.delete(copy_path, headers=_auth("bob")).json() == {"deleted": True}
     assert (
         client.get(f"{_API}/views/{view['id']}", headers=_auth("alice")).json()["name"]
@@ -379,9 +372,15 @@ def test_api_default_owner_is_anonymous(client: TestClient, store: views.ViewSto
     [
         pytest.param({"name": "   "}, "name", id="blank-name"),
         pytest.param({"name": "x" * 101}, "name", id="long-name"),
-        pytest.param({"name": "Valid", "filters": {"month_from": 13}}, "month_from", id="bad-month"),
-        pytest.param({"name": "Valid", "filters": {"is_canceled": 2}}, "is_canceled", id="bad-canceled"),
-        pytest.param({"name": "Valid", "selected_chart": "y" * 65}, "selected_chart", id="long-chart"),
+        pytest.param(
+            {"name": "Valid", "filters": {"month_from": 13}}, "month_from", id="bad-month"
+        ),
+        pytest.param(
+            {"name": "Valid", "filters": {"is_canceled": 2}}, "is_canceled", id="bad-canceled"
+        ),
+        pytest.param(
+            {"name": "Valid", "selected_chart": "y" * 65}, "selected_chart", id="long-chart"
+        ),
     ],
 )
 def test_api_create_view_validation(
@@ -405,30 +404,22 @@ def test_api_validation_does_not_echo_submitted_input(
     assert marker not in response.text
 
 
-def test_api_update_requires_at_least_one_field(
-    client: TestClient, store: views.ViewStore
-) -> None:
+def test_api_update_requires_at_least_one_field(client: TestClient, store: views.ViewStore) -> None:
     view = _create(client)
 
     body = _assert_error(
-        client.put(
-            f"{_API}/views/{view['id']}", headers=_auth("alice"), json={}
-        ),
+        client.put(f"{_API}/views/{view['id']}", headers=_auth("alice"), json={}),
         422,
         "validation_error",
     )
     assert "request" in body["detail"]
 
 
-def test_api_share_requires_a_boolean_flag(
-    client: TestClient, store: views.ViewStore
-) -> None:
+def test_api_share_requires_a_boolean_flag(client: TestClient, store: views.ViewStore) -> None:
     view = _create(client)
 
     body = _assert_error(
-        client.patch(
-            f"{_API}/views/{view['id']}/share", headers=_auth("alice"), json={}
-        ),
+        client.patch(f"{_API}/views/{view['id']}/share", headers=_auth("alice"), json={}),
         422,
         "validation_error",
     )

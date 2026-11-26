@@ -98,6 +98,7 @@ Router registration in `backend/main.py` (prefix from `settings.api_prefix`):
 
 ```python
 from feedback import router as feedback_router
+
 ...
 app.include_router(feedback_router, prefix=settings.api_prefix)
 ```

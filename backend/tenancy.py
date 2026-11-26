@@ -33,7 +33,7 @@ import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 TENANT_HEADER = "X-Tenant-ID"
 PROPERTY_HEADER = "X-Property-ID"
@@ -113,9 +113,7 @@ class TenantContext:
     source: str = SOURCE_HEADER
 
     def __post_init__(self) -> None:
-        object.__setattr__(
-            self, "tenant_id", _normalize_identifier(self.tenant_id, "tenant_id")
-        )
+        object.__setattr__(self, "tenant_id", _normalize_identifier(self.tenant_id, "tenant_id"))
         if self.property_id is not None:
             object.__setattr__(
                 self,
@@ -144,7 +142,7 @@ def _header_value(headers: object, name: str) -> str | None:
     if headers is None:
         return None
     try:
-        items = list(headers.items())  # type: ignore[union-attr]
+        items = list(cast(Any, headers).items())
     except (AttributeError, TypeError):
         return None
     target = name.lower()
@@ -299,9 +297,7 @@ def scope_cache_key(base_key: str, tenant: TenantContext) -> str:
         raise TypeError("base_key must be a string")
     if not isinstance(tenant, TenantContext):
         raise TypeError("tenant must be a TenantContext")
-    preimage = "\0".join(
-        ("tenant-v1", base_key, tenant.tenant_id, tenant.property_id or "")
-    )
+    preimage = "\0".join(("tenant-v1", base_key, tenant.tenant_id, tenant.property_id or ""))
     digest = hashlib.sha256(preimage.encode("utf-8")).hexdigest()
     return f"{base_key}@tenant-v1:{digest}"
 

@@ -11,12 +11,12 @@ import asyncio
 from decimal import Decimal
 from pathlib import Path
 
+import chat_sources
 import pandas as pd
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-import chat_sources
 import repository
 import schemas
 
@@ -36,10 +36,7 @@ def _load_frontend_helper():
     nodes = [
         node
         for node in tree.body
-        if (
-            isinstance(node, ast.FunctionDef)
-            and node.name == "_source_request_from_citation"
-        )
+        if (isinstance(node, ast.FunctionDef) and node.name == "_source_request_from_citation")
         or (
             isinstance(node, ast.Assign)
             and any(
@@ -154,9 +151,7 @@ def test_count_is_independent_of_page_size_and_never_negative() -> None:
     def _sample(filters, *, limit, offset, columns):
         return pd.DataFrame([{"hotel": "City Hotel"}] * limit)
 
-    first = chat_sources.build_source_payload(
-        request, _sample, lambda filters: 99
-    )
+    first = chat_sources.build_source_payload(request, _sample, lambda filters: 99)
     second = chat_sources.build_source_payload(
         chat_sources.SourceInspectRequest(limit=25), _sample, lambda filters: 99
     )

@@ -154,9 +154,7 @@ METRIC_DEFINITIONS: dict[str, MetricDefinition] = {
             "Non-numeric and NaN lead_time values are coerced to NaN and excluded "
             "from the mean; an absent column yields no value (None in kpi_summary)."
         ),
-        canceled_booking_handling=(
-            "Included unless a caller explicitly filters on is_canceled."
-        ),
+        canceled_booking_handling=("Included unless a caller explicitly filters on is_canceled."),
         notes=(
             "lead_time_by_period exposes the same mean per arrival month; "
             "kpi_summary exposes it over the whole filtered dataset."
@@ -273,8 +271,7 @@ METRIC_DEFINITIONS: dict[str, MetricDefinition] = {
             "rather than raising."
         ),
         canceled_booking_handling=(
-            "No is_canceled filtering: cancelled bookings remain in their arrival "
-            "period."
+            "No is_canceled filtering: cancelled bookings remain in their arrival period."
         ),
         notes=(
             "The day of month is not used for period grouping. Month names are "

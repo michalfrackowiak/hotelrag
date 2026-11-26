@@ -1,12 +1,12 @@
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
+import cache
 import pandas as pd
 import plotly.express as px
 from fastapi import APIRouter, Header, HTTPException
 
-import cache
 import metrics
 import repository
 from config import settings
@@ -33,7 +33,7 @@ cache.configure(
 
 def _utcnow() -> datetime:
     """Return aware UTC time; kept separate so provenance tests control clocks."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _refresh_generated_at(response: dict[str, object]) -> dict[str, object]:
@@ -102,16 +102,22 @@ def _decode_plotly_arrays(value):
                 code = str(value["dtype"]).lower()
                 width = code[1:] if len(code) > 1 else "8"
                 formats = {
-                    "f4": "f", "f8": "d",
-                    "i1": "b", "i2": "h", "i4": "i", "i8": "q",
-                    "u1": "B", "u2": "H", "u4": "I", "u8": "Q",
+                    "f4": "f",
+                    "f8": "d",
+                    "i1": "b",
+                    "i2": "h",
+                    "i4": "i",
+                    "i8": "q",
+                    "u1": "B",
+                    "u2": "H",
+                    "u4": "I",
+                    "u8": "Q",
                 }
                 fmt = formats.get(("f" if code.startswith("f") else code[0]) + width)
                 if fmt:
                     size = struct.calcsize(fmt)
                     return [
-                        item[0]
-                        for item in struct.iter_unpack(fmt, raw[: len(raw) // size * size])
+                        item[0] for item in struct.iter_unpack(fmt, raw[: len(raw) // size * size])
                     ]
             except (TypeError, ValueError):  # pragma: no cover - defensive
                 pass
@@ -128,9 +134,7 @@ def _fig_json(fig: object) -> str:
     return json.dumps(payload, separators=(",", ":"))
 
 
-def build_charts(
-    df: pd.DataFrame, filters: AnalyticsFilters | None = None
-) -> dict[str, str]:
+def build_charts(df: pd.DataFrame, filters: AnalyticsFilters | None = None) -> dict[str, str]:
     """Build the seven chart JSON strings from already-filtered bookings.
 
     All seven figures carry the active filters through ``_attach_provenance``;
@@ -141,47 +145,90 @@ def build_charts(
 
     # Revenue Trends Chart
     revenue_df = metrics.revenue_by_period(bookings)
-    fig1 = px.line(revenue_df, x='date', y='total_revenue', markers=True,
-                   title="Revenue Trends Over Time", labels={"date": "Date", "total_revenue": "Total Revenue (€)"})
+    fig1 = px.line(
+        revenue_df,
+        x="date",
+        y="total_revenue",
+        markers=True,
+        title="Revenue Trends Over Time",
+        labels={"date": "Date", "total_revenue": "Total Revenue (€)"},
+    )
     _attach_provenance(fig1, filters, period, ["total_revenue"], ["date"])
 
     # Cancellation Rate Chart
     cancel_df = metrics.cancellation_rate_by_period(bookings)
-    fig2 = px.line(cancel_df, x='date', y='cancellation_rate', markers=True,
-                   title="Cancellation Rate Over Time", labels={"date": "Date", "cancellation_rate": "Cancellation Rate (%)"})
+    fig2 = px.line(
+        cancel_df,
+        x="date",
+        y="cancellation_rate",
+        markers=True,
+        title="Cancellation Rate Over Time",
+        labels={"date": "Date", "cancellation_rate": "Cancellation Rate (%)"},
+    )
     _attach_provenance(fig2, filters, period, ["cancellation_rate"], ["date"])
 
     # Geographical Distribution Chart
     geo_df = metrics.bookings_by_country(bookings)
-    fig3 = px.bar(geo_df, x='bookings', y='country', orientation='h',
-                  title="Top 10 Countries by Booking Count", labels={'bookings': 'Number of Bookings', 'country': 'Country Code'})
+    fig3 = px.bar(
+        geo_df,
+        x="bookings",
+        y="country",
+        orientation="h",
+        title="Top 10 Countries by Booking Count",
+        labels={"bookings": "Number of Bookings", "country": "Country Code"},
+    )
     _attach_provenance(fig3, filters, period, ["bookings"], ["country"])
 
     # Lead Time Chart
     lead_df = metrics.lead_time_by_period(bookings)
-    fig4 = px.line(lead_df, x='date', y='avg_lead_time', markers=True,
-                   title="Average Booking Lead Time Over Time", labels={"date": "Date", "avg_lead_time": "Average Lead Time (Days)"})
+    fig4 = px.line(
+        lead_df,
+        x="date",
+        y="avg_lead_time",
+        markers=True,
+        title="Average Booking Lead Time Over Time",
+        labels={"date": "Date", "avg_lead_time": "Average Lead Time (Days)"},
+    )
     _attach_provenance(fig4, filters, period, ["avg_lead_time"], ["date"])
 
     # ADR Distribution Chart
-    fig5 = px.box(bookings, x='hotel', y='adr', title="ADR Distribution by Hotel Type",
-                  labels={'hotel': 'Hotel Type', 'adr': 'Average Daily Rate (€)'}, color='hotel')
+    fig5 = px.box(
+        bookings,
+        x="hotel",
+        y="adr",
+        title="ADR Distribution by Hotel Type",
+        labels={"hotel": "Hotel Type", "adr": "Average Daily Rate (€)"},
+        color="hotel",
+    )
     _attach_provenance(fig5, filters, period, ["adr"], ["hotel"])
 
     # Stay Duration Chart
     stay_df = metrics.stay_by_hotel(bookings)
-    fig6 = px.bar(stay_df, x='hotel', y=['stays_in_week_nights', 'stays_in_weekend_nights'],
-                  title="Average Stay Duration by Hotel Type",
-                  labels={'value': 'Average Nights', 'hotel': 'Hotel Type'}, barmode='stack')
+    fig6 = px.bar(
+        stay_df,
+        x="hotel",
+        y=["stays_in_week_nights", "stays_in_weekend_nights"],
+        title="Average Stay Duration by Hotel Type",
+        labels={"value": "Average Nights", "hotel": "Hotel Type"},
+        barmode="stack",
+    )
     _attach_provenance(
-        fig6, filters, period,
-        ["stays_in_week_nights", "stays_in_weekend_nights"], ["hotel"],
+        fig6,
+        filters,
+        period,
+        ["stays_in_week_nights", "stays_in_weekend_nights"],
+        ["hotel"],
     )
 
     # Monthly Booking Trends Chart
     monthly_bookings = metrics.monthly_bookings(bookings)
-    fig7 = px.bar(monthly_bookings, x='month', y='bookings',
-                  title="Monthly Booking Trends", labels={'month': 'Month', 'bookings': 'Number of Bookings'})
+    fig7 = px.bar(
+        monthly_bookings,
+        x="month",
+        y="bookings",
+        title="Monthly Booking Trends",
+        labels={"month": "Month", "bookings": "Number of Bookings"},
+    )
     _attach_provenance(fig7, filters, period, ["bookings"], ["month"])
 
     return {
@@ -191,7 +238,7 @@ def build_charts(
         "lead_time_dist": _fig_json(fig4),
         "adr_distribution": _fig_json(fig5),
         "stay_duration": _fig_json(fig6),
-        "monthly_trends": _fig_json(fig7)
+        "monthly_trends": _fig_json(fig7),
     }
 
 

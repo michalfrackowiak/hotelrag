@@ -9,12 +9,11 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from sqlalchemy import inspect, insert, select, text
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
-
 import seed
 from models import HotelBooking
+from sqlalchemy import insert, inspect, select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 _EXPECTED_INDEXES = {
     "ix_hotel_bookings_arrival_date_year",
@@ -37,9 +36,7 @@ def test_booking_constraints_and_indexes_work_against_real_schema(test_engine) -
     columns = {column["name"] for column in inspector.get_columns("hotel_bookings")}
     assert set(HotelBooking.__table__.columns.keys()) <= columns
 
-    checks = {
-        check["name"] for check in inspector.get_check_constraints("hotel_bookings")
-    }
+    checks = {check["name"] for check in inspector.get_check_constraints("hotel_bookings")}
     assert _EXPECTED_CHECKS <= checks
 
     indexes = {index["name"] for index in inspector.get_indexes("hotel_bookings")}
@@ -103,17 +100,14 @@ def test_booking_constraints_and_indexes_work_against_real_schema(test_engine) -
 
     # Raw inserts bypass ORM validation, so rejection proves the database's
     # CHECK constraints (not just application code) enforce the schema.
-    invalid_canceled = (
-        "INSERT INTO hotel_bookings (hotel, is_canceled) VALUES ('City Hotel', 2)"
-    )
+    invalid_canceled = "INSERT INTO hotel_bookings (hotel, is_canceled) VALUES ('City Hotel', 2)"
     with pytest.raises(IntegrityError) as exc_info:
         with test_engine.begin() as connection:
             connection.execute(text(invalid_canceled))
     assert "ck_hotel_bookings_is_canceled" in str(exc_info.value)
 
     for invalid_row in (
-        "INSERT INTO hotel_bookings (hotel, is_canceled, adr) "
-        "VALUES ('City Hotel', 0, -1.00)",
+        "INSERT INTO hotel_bookings (hotel, is_canceled, adr) VALUES ('City Hotel', 0, -1.00)",
         "INSERT INTO hotel_bookings (hotel, is_canceled, stays_in_week_nights) "
         "VALUES ('Resort Hotel', 1, -1)",
     ):

@@ -8,14 +8,14 @@ or custom pytest marker is involved.
 
 import asyncio
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
+import cache
 import pandas as pd
 import pytest
 from fastapi import HTTPException
 
 import analytics
-import cache
 import schemas
 from config import settings
 
@@ -100,10 +100,14 @@ def test_keys_include_api_version_dataset_version_and_owner_scope() -> None:
     assert cache.build_key(filters, scope="bob", **_KEYWORDS)[0] != baseline
     assert cache.build_key(filters, scope=None, **_KEYWORDS)[0] != baseline
     assert cache.build_key(filters, scope="  ", **_KEYWORDS)[1] == "anonymous"
-    assert cache.build_key(filters, scope="alice", api_version="/api/v2",
-                           dataset_version="dev")[0] != baseline
-    assert cache.build_key(filters, scope="alice", api_version="/api/v1",
-                           dataset_version="v9")[0] != baseline
+    assert (
+        cache.build_key(filters, scope="alice", api_version="/api/v2", dataset_version="dev")[0]
+        != baseline
+    )
+    assert (
+        cache.build_key(filters, scope="alice", api_version="/api/v1", dataset_version="v9")[0]
+        != baseline
+    )
 
     key, scope = cache.build_key(filters, scope="  alice  ", **_KEYWORDS)
     assert scope == "alice"
@@ -120,27 +124,24 @@ def test_endpoint_hit_skips_repository_read_and_refreshes_provenance(
     first = asyncio.run(analytics.generate_analytics())
     assert len(calls) == 1
 
-    stamp = datetime(2030, 1, 1, tzinfo=timezone.utc)
+    stamp = datetime(2030, 1, 1, tzinfo=UTC)
     monkeypatch.setattr(analytics, "_utcnow", lambda: stamp)
     second = asyncio.run(analytics.generate_analytics())
 
     assert len(calls) == 1  # no second repository read on a hit
     assert set(second) == set(first)
     assert second["kpi_summary"] == first["kpi_summary"]
-    assert json.loads(second["revenue_trend"])["data"] == json.loads(
-        first["revenue_trend"]
-    )["data"]
-    assert json.loads(second["revenue_trend"])["layout"]["meta"][
-        "generated_at"
-    ] == stamp.isoformat()
+    assert json.loads(second["revenue_trend"])["data"] == json.loads(first["revenue_trend"])["data"]
+    assert (
+        json.loads(second["revenue_trend"])["layout"]["meta"]["generated_at"] == stamp.isoformat()
+    )
     assert cache.stats()["hits"] == 1
     assert cache.stats()["misses"] == 1
     assert cache.stats()["sets"] == 1
 
 
 def test_tenant_scopes_do_not_share_cached_results(
-    patch_read_sql, golden_df: pd.DataFrame, empty_df: pd.DataFrame,
-    monkeypatch: pytest.MonkeyPatch
+    patch_read_sql, golden_df: pd.DataFrame, empty_df: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls = _count_reads(monkeypatch)
     patch_read_sql(golden_df)
@@ -226,8 +227,7 @@ def test_counters_track_hits_misses_sets_and_can_reset() -> None:
 
 
 def test_empty_and_error_paths_are_never_cached_and_evict_stale_entries(
-    patch_read_sql, golden_df: pd.DataFrame, empty_df: pd.DataFrame,
-    monkeypatch: pytest.MonkeyPatch
+    patch_read_sql, golden_df: pd.DataFrame, empty_df: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     key = _key()
     patch_read_sql(golden_df)

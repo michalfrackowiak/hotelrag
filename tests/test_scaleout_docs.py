@@ -41,9 +41,7 @@ _DISCLAIMER = "No benchmark or load test was executed for this evaluation"
 _FORBIDDEN_CLAIMS = (
     re.compile(r"\bbenchmarks?\s+(?:were|was|have been|has been)\s+run\b", re.IGNORECASE),
     re.compile(r"\b(?:we|i)\s+(?:ran|measured|benchmarked)\b", re.IGNORECASE),
-    re.compile(
-        r"\bmeasured\s+(?:p95|latency|rebuild|backup|replication|index)\b", re.IGNORECASE
-    ),
+    re.compile(r"\bmeasured\s+(?:p95|latency|rebuild|backup|replication|index)\b", re.IGNORECASE),
     re.compile(
         r"\bload[ -]tests?\s+(?:results?|completed|passed|showed|demonstrated)\b", re.IGNORECASE
     ),
@@ -118,6 +116,8 @@ def test_test_file_has_no_custom_markers_or_third_party_imports() -> None:
     source = _text(Path(__file__))
     lines = [line.strip() for line in source.splitlines()]
     assert not any(line.startswith("import pytest") for line in lines)
-    assert not any(line.startswith("pytest.mark") or line.startswith("@pytest.mark") for line in lines)
+    assert not any(
+        line.startswith("pytest.mark") or line.startswith("@pytest.mark") for line in lines
+    )
     assert "from pathlib import Path" in source
     assert "import re" in source

@@ -119,9 +119,7 @@ def test_active_filters_appear_in_every_chart_provenance(
         hotel="City Hotel", arrival_date_year=2015, month_from=3, month_to=4
     )
     patch_read_sql(golden_df)
-    charts = asyncio.run(
-        analytics.generate_analytics(schemas.AnalyticsRequest(filters=active))
-    )
+    charts = asyncio.run(analytics.generate_analytics(schemas.AnalyticsRequest(filters=active)))
 
     for name, payload in charts.items():
         if name == "kpi_summary":
@@ -165,15 +163,11 @@ def test_rag_documents_carry_equivalent_provenance(
     monkeypatch.setattr(
         rag, "create_history_aware_retriever", lambda llm, retriever, prompt: retriever
     )
-    monkeypatch.setattr(
-        rag, "create_stuff_documents_chain", lambda llm, prompt: object()
-    )
+    monkeypatch.setattr(rag, "create_stuff_documents_chain", lambda llm, prompt: object())
     monkeypatch.setattr(rag, "create_retrieval_chain", lambda retriever, chain: object())
     monkeypatch.setattr(rag, "vector_store", None)
     monkeypatch.setattr(rag, "qa_chain", None)
-    monkeypatch.setattr(
-        rag.pd, "read_sql", lambda *args, **kwargs: golden_df.copy()
-    )
+    monkeypatch.setattr(rag.pd, "read_sql", lambda *args, **kwargs: golden_df.copy())
 
     rag.update_insights(active)
 

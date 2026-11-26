@@ -63,9 +63,7 @@ def _bind_present(sql: str, name: str) -> bool:
             id="month-single",
         ),
         pytest.param(
-            schemas.AnalyticsFilters(
-                hotel="City Hotel", country="USA", arrival_date_year=2015
-            ),
+            schemas.AnalyticsFilters(hotel="City Hotel", country="USA", arrival_date_year=2015),
             [2],
             id="combined",
         ),
@@ -105,9 +103,7 @@ def test_null_and_blank_values_are_excluded_when_a_filter_is_active(
     blank_months = golden_df.copy()
     blank_months.loc[0, "arrival_date_month"] = "   "
     blank_months.loc[1, "arrival_date_month"] = None
-    ranged = apply_filters(
-        blank_months, schemas.AnalyticsFilters(month_from=1, month_to=12)
-    )
+    ranged = apply_filters(blank_months, schemas.AnalyticsFilters(month_from=1, month_to=12))
     assert 0 not in ranged.index and 1 not in ranged.index
     assert len(ranged) == len(golden_df) - 2
     # No active filter: the same rows remain available for the metrics layer.
@@ -116,9 +112,7 @@ def test_null_and_blank_values_are_excluded_when_a_filter_is_active(
 
 def test_filtered_period_metrics_stay_chronological(golden_df: pd.DataFrame) -> None:
     """Filtering does not reintroduce alphabetical month ordering."""
-    filtered = apply_filters(
-        golden_df, schemas.AnalyticsFilters(arrival_date_year=2015)
-    )
+    filtered = apply_filters(golden_df, schemas.AnalyticsFilters(arrival_date_year=2015))
     revenue = metrics.revenue_by_period(filtered)
     assert revenue["date"].dt.strftime("%Y-%m-%d").tolist() == [
         "2015-02-01",
@@ -156,15 +150,15 @@ def test_dashboard_charts_and_rag_texts_agree_after_filtering(
     filtered = apply_filters(golden_df, active_filters)
     revenue = metrics.revenue_by_period(filtered)
     trace = json.loads(charts["revenue_trend"])["data"][0]
-    assert [str(value)[:10] for value in trace["x"]] == revenue[
-        "date"
-    ].dt.strftime("%Y-%m-%d").tolist()
+    assert [str(value)[:10] for value in trace["x"]] == revenue["date"].dt.strftime(
+        "%Y-%m-%d"
+    ).tolist()
     assert trace["y"] == pytest.approx(revenue["total_revenue"].tolist())
 
     geo_trace = json.loads(charts["geographical_dist"])["data"][0]
     geo = metrics.bookings_by_country(filtered)
-    assert dict(zip(geo_trace["y"], geo_trace["x"])) == dict(
-        zip(geo["country"], geo["bookings"])
+    assert dict(zip(geo_trace["y"], geo_trace["x"], strict=False)) == dict(
+        zip(geo["country"], geo["bookings"], strict=False)
     )
 
     parsed = {
@@ -231,9 +225,7 @@ def test_repository_unfiltered_and_subset_selects_stay_bounded() -> None:
 
 def test_repository_sample_query_has_an_explicit_limit() -> None:
     """Row-level reads are always bounded, including the default."""
-    statement = repository.build_sample_select(
-        schemas.AnalyticsFilters(country="PRT"), limit=25
-    )
+    statement = repository.build_sample_select(schemas.AnalyticsFilters(country="PRT"), limit=25)
     literal = str(statement.compile(compile_kwargs={"literal_binds": True}))
     assert "LIMIT 25" in literal.upper()
     assert _bind_present(str(statement), "p_country")

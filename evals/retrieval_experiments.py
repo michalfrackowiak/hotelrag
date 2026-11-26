@@ -17,7 +17,7 @@ separate parser to obtain the same metadata.
 import argparse
 import json
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -273,7 +273,7 @@ def build_corpus(golden: dict[str, Any]) -> list[dict[str, Any]]:
         )
 
     monthly = golden.get("monthly_trends", {})
-    for month, count in zip(monthly.get("months", []), monthly.get("bookings", [])):
+    for month, count in zip(monthly.get("months", []), monthly.get("bookings", []), strict=False):
         add(
             f"monthly-{month}",
             f"bookings monthly bookings in {month}: {int(count)} bookings.",
@@ -411,7 +411,11 @@ def rank_documents(
         else list(documents)
     )
     scored = [
-        (lexical_score(str(case.get("question") or ""), document), order[document["doc_id"]], document)
+        (
+            lexical_score(str(case.get("question") or ""), document),
+            order[document["doc_id"]],
+            document,
+        )
         for document in candidates
     ]
 
@@ -433,8 +437,10 @@ def rank_documents(
         for item in first_stage:
             metadata = item[2]["metadata"]
             exact_metric = str(metadata.get("metric")) in expected_metrics
-            exact_period = bool(expected_period) and bool(metadata.get("period")) and period_compatible(
-                metadata.get("period"), expected_period
+            exact_period = (
+                bool(expected_period)
+                and bool(metadata.get("period"))
+                and period_compatible(metadata.get("period"), expected_period)
             )
             boost = RERANK_BOOST if exact_metric and exact_period else 0.0
             reranked.append((item[0] + boost, item[1], item[2]))
@@ -475,7 +481,7 @@ def build_report(
             for category in categories:
                 hits = sum(
                     recall_hit(case, ranked, k)
-                    for case, ranked in zip(supported, ranked_by_case)
+                    for case, ranked in zip(supported, ranked_by_case, strict=False)
                     if case.get("category") == category
                 )
                 total = sum(1 for case in supported if case.get("category") == category)
@@ -484,7 +490,10 @@ def build_report(
                     "cases": total,
                     "recall": round(hits / total, 4) if total else None,
                 }
-            hits = sum(recall_hit(case, ranked, k) for case, ranked in zip(supported, ranked_by_case))
+            hits = sum(
+                recall_hit(case, ranked, k)
+                for case, ranked in zip(supported, ranked_by_case, strict=False)
+            )
             total = len(supported)
             by_k[str(k)] = {
                 "hits": hits,
@@ -504,7 +513,7 @@ def build_report(
 
     return {
         "eval_set": _display_path(set_path),
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "note": _PROXY_NOTE,
         "is_real_embedding_measurement": False,
         "corpus": {
@@ -557,10 +566,7 @@ def main() -> int:
 
     total = len(cases)
     if total < args.min_total_cases:
-        print(
-            f"data quality guard FAILED: {total} total cases < "
-            f"{args.min_total_cases} required"
-        )
+        print(f"data quality guard FAILED: {total} total cases < {args.min_total_cases} required")
         return 1
     if supported < MIN_TOTAL_CASES:
         print(

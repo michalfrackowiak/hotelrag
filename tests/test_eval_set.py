@@ -89,7 +89,9 @@ def test_every_case_has_all_required_fields() -> None:
         if case.get("review_status") != "reviewed":
             problems.append(f"{case_id}: review_status must be 'reviewed'")
         metrics = case.get("expected_metrics")
-        if not isinstance(metrics, list) or not all(isinstance(item, str) and item for item in metrics):
+        if not isinstance(metrics, list) or not all(
+            isinstance(item, str) and item for item in metrics
+        ):
             problems.append(f"{case_id}: expected_metrics must be a list of non-empty strings")
         period = case.get("expected_period")
         if period is not None and not isinstance(period, str):

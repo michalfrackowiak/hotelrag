@@ -22,9 +22,9 @@ import tempfile
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import uuid4
 
 from fastapi import APIRouter, Header, HTTPException
@@ -51,7 +51,7 @@ _NOT_FOUND_DETAIL = "Conversation not found"
 _FORBIDDEN_DETAIL = "Only the owner can modify this conversation"
 _INVALID_TITLE_DETAIL = "Invalid conversation title"
 
-_ERROR_RESPONSES = {
+_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
     403: {"model": ErrorResponse},
     404: {"model": ErrorResponse},
     422: {"model": ErrorResponse},
@@ -61,12 +61,12 @@ _ERROR_RESPONSES = {
 
 def _utcnow() -> datetime:
     """Return the current UTC time; kept separate so tests can control expiry."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _as_utc(value: datetime) -> datetime:
     """Interpret a naive timestamp as UTC so naive and aware values compare safely."""
-    return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
 def _parse_time(value: object) -> datetime:
@@ -267,18 +267,12 @@ class SessionStore:
         ttl_minutes: int | None = None,
         persistence: SessionPersistence | None = None,
     ) -> None:
-        self.max_messages = (
-            settings.session_max_messages if max_messages is None else max_messages
-        )
-        self.ttl_minutes = (
-            settings.session_ttl_minutes if ttl_minutes is None else ttl_minutes
-        )
+        self.max_messages = settings.session_max_messages if max_messages is None else max_messages
+        self.ttl_minutes = settings.session_ttl_minutes if ttl_minutes is None else ttl_minutes
         # RLock keeps every public method, including the persistence helpers,
         # serialized without risking self-deadlock on nested calls.
         self._lock = threading.RLock()
-        self._persistence = (
-            persistence if persistence is not None else self._persistence_from_env()
-        )
+        self._persistence = persistence if persistence is not None else self._persistence_from_env()
         self._sessions = self._load_sessions() if self._persistence is not None else {}
 
     @staticmethod
@@ -325,9 +319,7 @@ class SessionStore:
 
     def _expired(self, session: ChatSession, now: datetime) -> bool:
         """Return True when the session has been idle longer than its TTL."""
-        return (_as_utc(now) - _as_utc(session.last_active)) >= timedelta(
-            minutes=self.ttl_minutes
-        )
+        return (_as_utc(now) - _as_utc(session.last_active)) >= timedelta(minutes=self.ttl_minutes)
 
     def _get_or_create_locked(
         self,
@@ -401,9 +393,7 @@ class SessionStore:
             session.updated_at = now
             self._persist_locked()
 
-    def get_history(
-        self, session_id: str, owner: str | None = None
-    ) -> list[dict[str, str]]:
+    def get_history(self, session_id: str, owner: str | None = None) -> list[dict[str, str]]:
         """Return a copy of a session's history; expired/unknown ids give ``[]``.
 
         Reading history does not refresh the TTL; asking a question does. When
@@ -595,9 +585,7 @@ async def list_conversations(
     """List only the caller's conversations, newest activity first."""
     owner = _owner(user_id)
     return {
-        "sessions": [
-            _meta_response(meta, owner) for meta in session_store.list_sessions(owner)
-        ]
+        "sessions": [_meta_response(meta, owner) for meta in session_store.list_sessions(owner)]
     }
 
 

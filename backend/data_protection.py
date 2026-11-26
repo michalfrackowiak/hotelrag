@@ -38,9 +38,7 @@ from typing import Literal
 
 Classification = Literal["public", "internal", "sensitive"]
 RedactionStrategy = Literal["keep", "drop", "round", "hash", "replace"]
-RetentionCategory = Literal[
-    "analytics_raw", "feedback", "audit", "sessions", "derived_indexes"
-]
+RetentionCategory = Literal["analytics_raw", "feedback", "audit", "sessions", "derived_indexes"]
 
 PUBLIC: Classification = "public"
 INTERNAL: Classification = "internal"
@@ -518,7 +516,7 @@ def _round_value(value: object) -> object | None:
 def _hash_value(value: object) -> str:
     """Return a per-process salted digest; the salt is never persisted."""
     text = value if isinstance(value, str) else str(value)
-    return hashlib.sha256(f"{_REDACTION_SALT}\0{text}".encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{_REDACTION_SALT}\0{text}".encode()).hexdigest()
 
 
 def redact_record(record: Mapping[str, object]) -> dict[str, object]:

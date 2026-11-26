@@ -19,7 +19,6 @@ import rag
 import repository
 import schemas
 from filters import apply_filters
-
 from schemas import arrival_month_key
 
 _CHART_KEYS = (
@@ -37,11 +36,32 @@ def _derived_frame(golden_df: pd.DataFrame) -> pd.DataFrame:
     """Add the optional filter columns to the 12 golden rows."""
     frame = golden_df.copy()
     frame["market_segment"] = [
-        "Direct", "Corporate", "Transient", "Group", "Direct", "Corporate",
-        "Transient", "Group", "Direct", "Corporate", "Transient", "Group",
+        "Direct",
+        "Corporate",
+        "Transient",
+        "Group",
+        "Direct",
+        "Corporate",
+        "Transient",
+        "Group",
+        "Direct",
+        "Corporate",
+        "Transient",
+        "Group",
     ]
     frame["dataset_version"] = [
-        "dev", "dev", "v2", "v2", "dev", "v2", "dev", "v2", "dev", "v2", "dev", "v2",
+        "dev",
+        "dev",
+        "v2",
+        "v2",
+        "dev",
+        "v2",
+        "dev",
+        "v2",
+        "dev",
+        "v2",
+        "dev",
+        "v2",
     ]
     return frame
 
@@ -130,15 +150,20 @@ def test_market_segment_and_dataset_version_select_exact_rows(
 ) -> None:
     """Both new exact-match filters use the same case-sensitive contract."""
     frame = _derived_frame(golden_df)
-    assert _indices(apply_filters(frame, schemas.AnalyticsFilters(
-        market_segment="Direct"
-    ))) == [0, 4, 8]
-    assert _indices(apply_filters(frame, schemas.AnalyticsFilters(
-        dataset_version="v2"
-    ))) == [2, 3, 5, 7, 9, 11]
-    assert apply_filters(frame, schemas.AnalyticsFilters(
-        dataset_version="V2"
-    )).empty
+    assert _indices(apply_filters(frame, schemas.AnalyticsFilters(market_segment="Direct"))) == [
+        0,
+        4,
+        8,
+    ]
+    assert _indices(apply_filters(frame, schemas.AnalyticsFilters(dataset_version="v2"))) == [
+        2,
+        3,
+        5,
+        7,
+        9,
+        11,
+    ]
+    assert apply_filters(frame, schemas.AnalyticsFilters(dataset_version="V2")).empty
 
 
 def test_null_and_blank_values_are_excluded_by_new_filters(
@@ -175,9 +200,7 @@ def test_arrival_date_range_maps_to_year_month(
     expected: list[int],
 ) -> None:
     """Ranges are inclusive on the constructed year/month key, not on days."""
-    filters = schemas.AnalyticsFilters(
-        arrival_date_from=date_from, arrival_date_to=date_to
-    )
+    filters = schemas.AnalyticsFilters(arrival_date_from=date_from, arrival_date_to=date_to)
     assert _indices(apply_filters(golden_df, filters)) == expected
 
 
@@ -189,9 +212,7 @@ def test_date_range_excludes_missing_year_or_blank_month(
     frame.loc[0, "arrival_date_month"] = None
     frame.loc[1, "arrival_date_month"] = "   "
     frame.loc[2, "arrival_date_year"] = None
-    filters = schemas.AnalyticsFilters(
-        arrival_date_from="2015-01-01", arrival_date_to="2016-12-31"
-    )
+    filters = schemas.AnalyticsFilters(arrival_date_from="2015-01-01", arrival_date_to="2016-12-31")
     assert _indices(apply_filters(frame, filters)) == [3, 4, 5, 6, 7, 8, 9, 10, 11]
 
 
@@ -255,10 +276,7 @@ def test_new_predicates_reach_all_repository_read_shapes() -> None:
 
 def test_unfiltered_repository_select_has_no_where() -> None:
     """No filters still means no predicates and no SELECT *."""
-    literal = str(
-        repository.build_booking_select()
-        .compile(compile_kwargs={"literal_binds": True})
-    )
+    literal = str(repository.build_booking_select().compile(compile_kwargs={"literal_binds": True}))
     assert "WHERE" not in literal.upper()
     assert "SELECT *" not in literal.upper()
 
@@ -289,9 +307,7 @@ def test_all_charts_and_endpoint_carry_active_filters(
         hotel="City Hotel", dataset_version="dev", arrival_date_from="2015-01-01"
     )
     patch_read_sql(golden_df)
-    charts = asyncio.run(
-        analytics.generate_analytics(schemas.AnalyticsRequest(filters=filters))
-    )
+    charts = asyncio.run(analytics.generate_analytics(schemas.AnalyticsRequest(filters=filters)))
     assert set(_CHART_KEYS) <= set(charts)
     expected = filters.model_dump(exclude_none=True)
     for key in _CHART_KEYS:

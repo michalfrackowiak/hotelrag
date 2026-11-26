@@ -148,9 +148,7 @@ def test_duplicate_detection_skips_later_identical_rows() -> None:
     assert result.rows_valid == 3
     assert result.rows_duplicate == 1
     assert result.rows_to_insert == 2
-    duplicates = [
-        error for error in result.row_errors if error.column == imports.ROW_LEVEL_COLUMN
-    ]
+    duplicates = [error for error in result.row_errors if error.column == imports.ROW_LEVEL_COLUMN]
     assert len(duplicates) == 1
     assert duplicates[0].row == 1
     assert duplicates[0].message == "Duplicate of row 0"
@@ -391,9 +389,7 @@ def test_missing_required_columns_returns_safe_400(client: TestClient) -> None:
     )
 
     assert response.status_code == 400
-    assert response.json()["detail"] == (
-        "CSV is missing required columns: is_canceled"
-    )
+    assert response.json()["detail"] == ("CSV is missing required columns: is_canceled")
 
 
 def test_unexpected_failure_does_not_leak_exception_text(

@@ -129,9 +129,7 @@ def _bounded_float(value: object, default: float = 0.0) -> float:
     return number if math.isfinite(number) else default
 
 
-def _json_safe(
-    value: Any, *, max_depth: int, max_items: int, max_string: int | None
-) -> Any:
+def _json_safe(value: Any, *, max_depth: int, max_items: int, max_string: int | None) -> Any:
     """Recursively reduce ``value`` to JSON-safe, bounded data."""
     if isinstance(value, str):
         return value if max_string is None else value[:max_string]
@@ -181,9 +179,7 @@ def _safe_payload(payload: Mapping[str, Any] | None) -> dict[str, Any]:
     if not isinstance(normalized, dict):
         return {}
     try:
-        size = len(
-            json.dumps(normalized, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        )
+        size = len(json.dumps(normalized, sort_keys=True, separators=(",", ":")).encode("utf-8"))
     except (TypeError, ValueError):  # pragma: no cover - _json_safe already guards
         raise TypeError("payload must be JSON-serializable") from None
     if size > MAX_PAYLOAD_BYTES:
@@ -306,9 +302,7 @@ class JobQueue:
         self.max_size = max(1, int(max_size))
         self.max_backoff_seconds = max(0.0, float(max_backoff_seconds))
         self._clock = clock
-        self._persistence_path = (
-            Path(persistence_path) if persistence_path is not None else None
-        )
+        self._persistence_path = Path(persistence_path) if persistence_path is not None else None
         self._lock = threading.RLock()
         self._jobs: dict[str, Job] = {}
         self._by_key: dict[str, str] = {}  # idempotency key -> job id (non-terminal)
@@ -346,9 +340,7 @@ class JobQueue:
                 self._by_key.setdefault(job.idempotency_key, job.id)
         # Re-apply the size bound to untrusted input.
         while len(self._jobs) > self.max_size:
-            victim = next(
-                (jid for jid, job in self._jobs.items() if job.is_terminal), None
-            )
+            victim = next((jid for jid, job in self._jobs.items() if job.is_terminal), None)
             if victim is None:
                 victim = next(iter(self._jobs))
             self._forget_locked(victim)
@@ -408,9 +400,7 @@ class JobQueue:
     def _evict_locked(self) -> None:
         """Evict terminal jobs in FIFO order until the queue fits."""
         while len(self._jobs) > self.max_size:
-            victim = next(
-                (jid for jid, job in self._jobs.items() if job.is_terminal), None
-            )
+            victim = next((jid for jid, job in self._jobs.items() if job.is_terminal), None)
             if victim is None:
                 return
             self._forget_locked(victim)
@@ -521,9 +511,7 @@ class JobQueue:
             self._save_locked()
             return copy.deepcopy(job)
 
-    def fail(
-        self, job_id: str, safe_error: object, now: float | None = None
-    ) -> Job | None:
+    def fail(self, job_id: str, safe_error: object, now: float | None = None) -> Job | None:
         """Fail a running job: retry with backoff, or dead-letter the last try."""
         current = self._clock() if now is None else float(now)
         with self._lock:
@@ -615,9 +603,7 @@ class JobRunner:
         """Whether the worker thread is alive."""
         return self._thread is not None and self._thread.is_alive()
 
-    def register(
-        self, kind: JobKind | str, handler: Callable[[dict[str, Any]], Any]
-    ) -> None:
+    def register(self, kind: JobKind | str, handler: Callable[[dict[str, Any]], Any]) -> None:
         """Bind a handler to a job kind; re-registering replaces it."""
         if not callable(handler):
             raise TypeError("handler must be callable")
@@ -655,9 +641,7 @@ class JobRunner:
         if self.is_running:
             return
         self._stop_event.clear()
-        self._thread = threading.Thread(
-            target=self._loop, name="job-runner", daemon=True
-        )
+        self._thread = threading.Thread(target=self._loop, name="job-runner", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:

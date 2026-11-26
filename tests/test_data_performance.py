@@ -70,9 +70,7 @@ def test_sql_aggregates_match_metric_columns_and_bind_filters(
 
     assert "GROUP BY" in literal.upper()
     assert "ORDER BY" in literal.upper()
-    assert list(statement.selected_columns.keys()) == list(
-        metric_function(golden_df).columns
-    )
+    assert list(statement.selected_columns.keys()) == list(metric_function(golden_df).columns)
 
     compiled = statement.compile()
     for name, value in (
@@ -116,9 +114,7 @@ def test_country_aggregate_limits_and_adr_uses_sql_statistics() -> None:
     assert "LIMIT 5" in country_sql
 
     adr_sql = str(
-        repository.build_adr_by_hotel_select().compile(
-            compile_kwargs={"literal_binds": True}
-        )
+        repository.build_adr_by_hotel_select().compile(compile_kwargs={"literal_binds": True})
     ).upper()
     for fragment in ("STDDEV_SAMP", "PERCENTILE_CONT", "WITHIN GROUP"):
         assert fragment in adr_sql

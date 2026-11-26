@@ -185,9 +185,7 @@ _EN = {
         "please specify a metric and/or period to get an evidence-backed answer"
     ),
     # Language selection
-    "app.language_note": (
-        "UI_LANGUAGE='{language}' is not supported; showing English instead."
-    ),
+    "app.language_note": ("UI_LANGUAGE='{language}' is not supported; showing English instead."),
 }
 
 _MESSAGES = {"en": _EN}

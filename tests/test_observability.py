@@ -22,14 +22,12 @@ import config
 # handlers and formatters for every other test module.
 _ROOT_LOGGER = logging.getLogger()
 _PRE_MAIN_HANDLERS = tuple(_ROOT_LOGGER.handlers)
-_PRE_MAIN_FORMATTERS = tuple(
-    (handler, handler.formatter) for handler in _PRE_MAIN_HANDLERS
-)
+_PRE_MAIN_FORMATTERS = tuple((handler, handler.formatter) for handler in _PRE_MAIN_HANDLERS)
+
+import observability  # noqa: E402
+from observability import JsonLogFormatter, MetricRegistry  # noqa: E402
 
 import main  # noqa: E402  (deliberate import order; see above)
-import observability  # noqa: E402
-
-from observability import JsonLogFormatter, MetricRegistry  # noqa: E402
 
 _API = config.settings.api_prefix
 _TRACE_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -138,7 +136,7 @@ def test_render_prometheus_emits_help_type_and_bucket_lines() -> None:
     text = observability.render_prometheus(registry.snapshot())
 
     assert "# TYPE http_requests_total counter" in text
-    assert '# HELP http_requests_total In-process counter' in text
+    assert "# HELP http_requests_total In-process counter" in text
     assert 'http_requests_total{method="GET",path="/api/v1/health/live",status="200"} 1' in text
     assert "# TYPE http_request_duration_ms histogram" in text
     assert 'http_request_duration_ms_bucket{le="25",method="GET"' in text
@@ -262,8 +260,7 @@ def test_json_formatter_drops_malformed_audit_free_text() -> None:
 
 def test_json_formatter_sanitizes_and_redacts_message() -> None:
     record = _record(
-        "CSV import failed password=hunter2 Authorization: Bearer abc.def "
-        "token=xyz\nnext line"
+        "CSV import failed password=hunter2 Authorization: Bearer abc.def token=xyz\nnext line"
     )
     line = JsonLogFormatter().format(record)
     event = json.loads(line)
@@ -296,9 +293,7 @@ def test_trace_id_helpers_validate_and_propagate() -> None:
     assert _TRACE_RE.fullmatch(observability.new_trace_id())
     assert observability.trace_id_from_headers({"x-trace-id": "A" * 32}) == "a" * 32
     assert observability.trace_id_from_headers({"X-Trace-ID": "bad id!"}) != "bad id!"
-    assert _TRACE_RE.fullmatch(
-        observability.trace_id_from_headers({"X-Trace-ID": "bad id!"})
-    )
+    assert _TRACE_RE.fullmatch(observability.trace_id_from_headers({"X-Trace-ID": "bad id!"}))
 
     token = observability.trace_id_var.set("d" * 32)
     try:
@@ -351,9 +346,7 @@ def test_metrics_endpoint_serves_prometheus_text(client: TestClient) -> None:
     assert response.headers["content-type"].startswith("text/plain")
     assert "# TYPE http_requests_total counter" in response.text
     assert "# TYPE http_request_duration_ms histogram" in response.text
-    assert 'http_requests_total{method="GET",path="/health/live",status="200"}' in (
-        response.text
-    )
+    assert 'http_requests_total{method="GET",path="/health/live",status="200"}' in (response.text)
     assert "cache_hits_total" in response.text
     assert "cache_misses_total" in response.text
     assert client.get("/metrics").status_code == 200
@@ -415,9 +408,7 @@ def test_observability_docs_and_dashboard_example_are_complete() -> None:
     doc = (root / "docs" / "OBSERVABILITY.md").read_text(encoding="utf-8")
     alerts = (root / "docs" / "alerts.md").read_text(encoding="utf-8")
     dashboard = json.loads(
-        (root / "docs" / "observability" / "dashboard.example.json").read_text(
-            encoding="utf-8"
-        )
+        (root / "docs" / "observability" / "dashboard.example.json").read_text(encoding="utf-8")
     )
 
     for token in (

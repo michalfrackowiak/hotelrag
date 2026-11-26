@@ -139,9 +139,7 @@ def test_supporting_values_and_provenance_are_propagated(
     assert citation.dataset_version == "v-test-1"
     assert citation.period == "2015 months 2-3"
     assert citation.filters == {"hotel": "City Hotel", "month_from": 2, "month_to": 3}
-    assert citation.supporting_values == [
-        {"year": 2015, "month": "Feb", "total_revenue": 240.0}
-    ]
+    assert citation.supporting_values == [{"year": 2015, "month": "Feb", "total_revenue": 240.0}]
     assert citation.text == "Total revenue is 240.00."
     assert citation.score == 1.5
 

@@ -95,7 +95,7 @@ class _IndexState:
                     {
                         str(index): _FakeDocument(text, dict(metadata))
                         for index, (text, metadata) in enumerate(
-                            zip(texts, metadatas)
+                            zip(texts, metadatas, strict=False)
                         )
                     }
                 )
@@ -106,17 +106,12 @@ class _IndexState:
                 target = Path(path)
                 target.mkdir(parents=True, exist_ok=True)
                 (target / "index.faiss").write_text(self.marker, encoding="utf-8")
-                (target / "index.pkl").write_text(
-                    f"{self.marker}-pkl", encoding="utf-8"
-                )
+                (target / "index.pkl").write_text(f"{self.marker}-pkl", encoding="utf-8")
                 state.saves.append(
                     {
                         "path": target,
                         "marker": self.marker,
-                        "texts": [
-                            doc.page_content
-                            for doc in self.docstore.docs.values()
-                        ],
+                        "texts": [doc.page_content for doc in self.docstore.docs.values()],
                     }
                 )
 
@@ -136,9 +131,7 @@ class _IndexState:
             "create_history_aware_retriever",
             lambda llm, retriever, prompt: retriever,
         )
-        monkeypatch.setattr(
-            rag, "create_stuff_documents_chain", lambda llm, prompt: object()
-        )
+        monkeypatch.setattr(rag, "create_stuff_documents_chain", lambda llm, prompt: object())
         monkeypatch.setattr(rag, "create_retrieval_chain", lambda retriever, chain: object())
         monkeypatch.setattr(
             rag.repository,
@@ -276,9 +269,7 @@ def test_incremental_update_recomputes_only_documents_matching_the_key(
     # different-year August period out of the affected set.
     state.holder["df"] = _booking_frame(july_revenue=999.0, august_revenue=888.0)
     rag.update_insights(
-        changed_payloads=[
-            json.dumps({"arrival_date_year": 2017, "arrival_date_month": "July"})
-        ]
+        changed_payloads=[json.dumps({"arrival_date_year": 2017, "arrival_date_month": "July"})]
     )
 
     texts = _live_texts()
@@ -301,9 +292,7 @@ def test_country_only_key_rebuilds_and_adds_new_country_documents(
     old_count = len(_live_texts())
 
     frame = _booking_frame()
-    frame = pd.concat(
-        [frame, frame.iloc[[0]].assign(country="ESP")], ignore_index=True
-    )
+    frame = pd.concat([frame, frame.iloc[[0]].assign(country="ESP")], ignore_index=True)
     state.holder["df"] = frame
     rag.update_insights(changed_payloads=[json.dumps({"country": "ESP"})])
 
@@ -408,9 +397,7 @@ def test_incremental_failure_preserves_previous_index_and_globals(
     state.holder["df"] = _booking_frame(july_revenue=999.0)
     with pytest.raises(RuntimeError, match="simulated disk failure"):
         rag.update_insights(
-            changed_payloads=[
-                json.dumps({"arrival_date_year": 2017, "arrival_date_month": "July"})
-            ]
+            changed_payloads=[json.dumps({"arrival_date_year": 2017, "arrival_date_month": "July"})]
         )
 
     assert rag.vector_store is old_store
@@ -428,9 +415,7 @@ def test_changed_payloads_without_an_existing_index_trigger_a_full_rebuild(
     assert rag.vector_store is None and rag.qa_chain is None
 
     rag.update_insights(
-        changed_payloads=[
-            json.dumps({"arrival_date_year": 2017, "arrival_date_month": "July"})
-        ]
+        changed_payloads=[json.dumps({"arrival_date_year": 2017, "arrival_date_month": "July"})]
     )
 
     assert len(state.saves) == 1  # one full rebuild, no merge possible

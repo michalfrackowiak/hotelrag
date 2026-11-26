@@ -31,8 +31,9 @@ if str(_FRONTEND_DIR) not in sys.path:
     # resolve to backend/main.py (the API app), not frontend/main.py.
     sys.path.append(str(_FRONTEND_DIR))
 
-import analytics  # noqa: E402  (backend import must follow environment setup)
 import cache  # noqa: E402
+
+import analytics  # noqa: E402  (backend import must follow environment setup)
 import sessions  # noqa: E402
 
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
@@ -90,9 +91,7 @@ def patch_read_sql(
     """
 
     def _patch(dataframe: pd.DataFrame) -> pd.DataFrame:
-        monkeypatch.setattr(
-            analytics.pd, "read_sql", lambda *args, **kwargs: dataframe.copy()
-        )
+        monkeypatch.setattr(analytics.pd, "read_sql", lambda *args, **kwargs: dataframe.copy())
         return dataframe
 
     return _patch

@@ -92,9 +92,7 @@ def _period_keys(period: dict) -> tuple[int | None, int | None]:
     return normalized_year, None
 
 
-def _select_period(
-    df: pd.DataFrame, year: int | None, month: int | None
-) -> pd.DataFrame:
+def _select_period(df: pd.DataFrame, year: int | None, month: int | None) -> pd.DataFrame:
     """Return the rows of ``df`` in the requested arrival year/month."""
     prepared = metrics.prepare_bookings(df)
     if year is not None:
@@ -223,10 +221,7 @@ def compare_periods(
     return _result(
         metric=name,
         kind="period_comparison",
-        label=(
-            f"{_metric_title(name)}: {_period_text(current)} vs "
-            f"{_period_text(baseline)}"
-        ),
+        label=(f"{_metric_title(name)}: {_period_text(current)} vs {_period_text(baseline)}"),
         current_value=current_value,
         baseline_value=baseline_value,
         available=True,
@@ -241,13 +236,9 @@ def year_over_year(
     filters: AnalyticsFilters | dict | None = None,
 ) -> dict:
     """Compare one arrival year with another using the shared metrics."""
-    result = compare_periods(
-        df, metric, {"year": year}, {"year": baseline_year}, filters
-    )
+    result = compare_periods(df, metric, {"year": year}, {"year": baseline_year}, filters)
     result["kind"] = "year_over_year"
-    result["label"] = (
-        f"{_metric_title(result['metric'])} year-over-year: {year} vs {baseline_year}"
-    )
+    result["label"] = f"{_metric_title(result['metric'])} year-over-year: {year} vs {baseline_year}"
     return result
 
 
@@ -297,16 +288,12 @@ def compare_dimension(
 
     bookings = _filtered_frame(df, filters)
     if bookings.empty or column not in bookings.columns:
-        return _unavailable(
-            name, str(dimension), f"{column} data is unavailable for this dataset"
-        )
+        return _unavailable(name, str(dimension), f"{column} data is unavailable for this dataset")
 
     values = bookings[column].astype("string").str.strip()
     keep = (values.notna() & (values != "")).fillna(False)
     if not bool(keep.any()):
-        return _unavailable(
-            name, str(dimension), f"{column} has no usable values in this dataset"
-        )
+        return _unavailable(name, str(dimension), f"{column} has no usable values in this dataset")
 
     groups: list[tuple[str, float | None]] = []
     for group in values[keep].astype(object).unique():
@@ -322,9 +309,7 @@ def compare_dimension(
 
     baseline_group, baseline_value = groups[0]
     if baseline_value is None:
-        return _unavailable(
-            name, str(dimension), f"no usable {name} values in this dataset"
-        )
+        return _unavailable(name, str(dimension), f"no usable {name} values in this dataset")
     overall_value = _metric_value(bookings, name)
     rows = [
         {

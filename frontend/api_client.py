@@ -40,9 +40,7 @@ def _positive_timeout(name, default):
 def get_request_timeout():
     """Return the ``(connect, read)`` requests timeout tuple from the environment."""
     return (
-        _positive_timeout(
-            "FRONTEND_CONNECT_TIMEOUT_SECONDS", DEFAULT_CONNECT_TIMEOUT_SECONDS
-        ),
+        _positive_timeout("FRONTEND_CONNECT_TIMEOUT_SECONDS", DEFAULT_CONNECT_TIMEOUT_SECONDS),
         _positive_timeout("FRONTEND_READ_TIMEOUT_SECONDS", DEFAULT_READ_TIMEOUT_SECONDS),
     )
 

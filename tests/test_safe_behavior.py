@@ -78,9 +78,7 @@ def chain(monkeypatch: pytest.MonkeyPatch) -> _FakeQAChain:
     return fake
 
 
-def _ask(
-    question: str, monkeypatch: pytest.MonkeyPatch, store: object
-) -> schemas.AskResponse:
+def _ask(question: str, monkeypatch: pytest.MonkeyPatch, store: object) -> schemas.AskResponse:
     """Ask a question through the real route with a fake store installed."""
     monkeypatch.setattr(rag, "vector_store", store)
     return asyncio.run(rag.answer_question(schemas.AskRequest(question=question)))
@@ -201,9 +199,7 @@ def test_no_documents_are_insufficient_even_with_score_gate_disabled() -> None:
     assert safety.has_sufficient_evidence([], 0.0, True) is False
 
 
-@pytest.mark.parametrize(
-    ("distance", "expected_status"), [(0.2, "answered"), (4.0, "refused")]
-)
+@pytest.mark.parametrize(("distance", "expected_status"), [(0.2, "answered"), (4.0, "refused")])
 def test_route_honors_distance_mode_threshold(
     chain: _FakeQAChain,
     monkeypatch: pytest.MonkeyPatch,
@@ -213,9 +209,7 @@ def test_route_honors_distance_mode_threshold(
     monkeypatch.setattr(rag.settings, "rag_relevance_threshold", 1.0)
     monkeypatch.setattr(rag.settings, "rag_score_is_distance", True)
 
-    response = _ask(
-        _SUPPORTED_QUESTION, monkeypatch, _ScoredStore([(_evidence(), distance)])
-    )
+    response = _ask(_SUPPORTED_QUESTION, monkeypatch, _ScoredStore([(_evidence(), distance)]))
 
     assert response.status == expected_status
     assert len(chain.calls) == (1 if expected_status == "answered" else 0)
@@ -238,8 +232,6 @@ def test_classification_rules_are_deterministic(question: str, expected: str) ->
     assert safety.classify_question(question) == expected
 
 
-@pytest.mark.parametrize(
-    "message", [safety.refusal_message(), safety.clarification_message()]
-)
+@pytest.mark.parametrize("message", [safety.refusal_message(), safety.clarification_message()])
 def test_safe_messages_contain_no_numeric_figures(message: str) -> None:
     assert re.search(r"\d", message) is None

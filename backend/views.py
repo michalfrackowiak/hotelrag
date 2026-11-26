@@ -21,12 +21,13 @@ import threading
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import Any, cast
 from uuid import uuid4
 
+import abuse
 from fastapi import APIRouter, Body, Header, HTTPException
 
-import abuse
 from schemas import (
     DeleteViewResponse,
     ErrorResponse,
@@ -45,7 +46,7 @@ MAX_NAME_LENGTH = 100
 _NOT_FOUND_DETAIL = "View not found"
 _FORBIDDEN_DETAIL = "Only the owner can modify this view"
 
-_ERROR_RESPONSES = {
+_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
     403: {"model": ErrorResponse},
     404: {"model": ErrorResponse},
     422: {"model": ErrorResponse},
@@ -63,7 +64,7 @@ class ViewForbiddenError(Exception):
 
 def _utcnow() -> datetime:
     """Return the current UTC time; kept separate so tests can control clocks."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def owner_from_header(user_id: str | None) -> str:
@@ -153,9 +154,7 @@ class ViewStore:
         """Return snapshots of the caller's own views plus all shared views."""
         owner = owner_from_header(user)
         with self._lock:
-            visible = [
-                view for view in self._views.values() if self._visible(view, owner)
-            ]
+            visible = [view for view in self._views.values() if self._visible(view, owner)]
             visible.sort(key=lambda view: (view.updated_at, view.id), reverse=True)
             return [view.snapshot() for view in visible]
 
@@ -201,9 +200,7 @@ class ViewStore:
                 view.filters = deepcopy(filters or {})
             if "selected_chart" in fields_set:
                 view.selected_chart = (
-                    selected_chart.strip() or None
-                    if isinstance(selected_chart, str)
-                    else None
+                    selected_chart.strip() or None if isinstance(selected_chart, str) else None
                 )
             view.updated_at = _utcnow()
             return view.snapshot()
@@ -241,9 +238,7 @@ class ViewStore:
             del self._views[view.id]
             return True
 
-    def set_shared(
-        self, view_id: str, user: str | None, shared: bool
-    ) -> dict[str, object]:
+    def set_shared(self, view_id: str, user: str | None, shared: bool) -> dict[str, object]:
         """Toggle sharing on an owned view."""
         with self._lock:
             view = self._require_owner(view_id, owner_from_header(user))
@@ -288,10 +283,12 @@ async def create_view(
     """Save a new private view for the (provisionally identified) caller."""
     with _view_errors():
         snapshot = view_store.create(
-            request.name, _owner(user_id), request.filters.model_dump(),
+            request.name,
+            _owner(user_id),
+            request.filters.model_dump(),
             request.selected_chart,
         )
-    abuse.audit_action("create", target_id=snapshot["id"], caller=_owner(user_id))
+    abuse.audit_action("create", target_id=cast(str, snapshot["id"]), caller=_owner(user_id))
     return snapshot
 
 
@@ -342,7 +339,7 @@ async def update_view(
             request.selected_chart,
             fields_set=set(request.model_fields_set),
         )
-    abuse.audit_action("update", target_id=snapshot["id"], caller=_owner(user_id))
+    abuse.audit_action("update", target_id=cast(str, snapshot["id"]), caller=_owner(user_id))
     return snapshot
 
 
@@ -360,7 +357,7 @@ async def duplicate_view(
     with _view_errors():
         snapshot = view_store.duplicate(view_id, _owner(user_id), name)
     # A duplicate creates a new view; "create" is the allowlisted audit action.
-    abuse.audit_action("create", target_id=snapshot["id"], caller=_owner(user_id))
+    abuse.audit_action("create", target_id=cast(str, snapshot["id"]), caller=_owner(user_id))
     return snapshot
 
 
@@ -377,7 +374,7 @@ async def set_view_shared(
     """Change an owned view's sharing flag."""
     with _view_errors():
         snapshot = view_store.set_shared(view_id, _owner(user_id), shared)
-    abuse.audit_action("share", target_id=snapshot["id"], caller=_owner(user_id))
+    abuse.audit_action("share", target_id=cast(str, snapshot["id"]), caller=_owner(user_id))
     return {"id": snapshot["id"], "shared": snapshot["shared"]}
 
 

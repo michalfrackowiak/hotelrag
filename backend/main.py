@@ -1,43 +1,46 @@
 import logging
 import math
+from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from typing import Any
 from uuid import uuid4
 
+import abuse
+import cache
+import observability
+from chat_sources import router as chat_sources_router
 from fastapi import (
     APIRouter,
     Depends,
     FastAPI,
-    HTTPException as FastAPIHTTPException,
     Request,
+)
+from fastapi import (
+    HTTPException as FastAPIHTTPException,
 )
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
+from identity import IdentityContext, current_identity
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+import comparisons
+import repository
 from analytics import router as analytics_router
-from rag import router as rag_router
+from config import settings
+from data_gen import engine, start_notification_listener, stop_notification_listener
 from data_gen import router as data_gen_router
-from health import router as health_router
-from views import router as views_router
-from imports import router as imports_router
 from export import router as export_router
 from feedback import router as feedback_router
-from chat_sources import router as chat_sources_router
-from sessions import router as sessions_router
-from data_gen import engine, start_notification_listener, stop_notification_listener
-from rag import reset_state
-from config import settings
-from identity import IdentityContext, current_identity
-import abuse
-import cache
-import comparisons
-import observability
-import repository
 from filters import apply_filters
+from health import router as health_router
+from imports import router as imports_router
+from rag import reset_state
+from rag import router as rag_router
 from schemas import ComparisonRequest, ComparisonResponse, ErrorResponse
+from sessions import router as sessions_router
+from views import router as views_router
 
 # Correlation id for the request being handled. An empty value means we are
 # outside a request (startup, shutdown, or the background listener).
@@ -70,9 +73,7 @@ logging.basicConfig(
 for _handler in logging.getLogger().handlers:
     if not any(isinstance(_filter, RequestIdFilter) for _filter in _handler.filters):
         _handler.addFilter(RequestIdFilter())
-    if _handler.formatter is None or "request_id" not in getattr(
-        _handler.formatter, "_fmt", ""
-    ):
+    if _handler.formatter is None or "request_id" not in getattr(_handler.formatter, "_fmt", ""):
         _handler.setFormatter(logging.Formatter(_LOG_FORMAT))
 
 logger = logging.getLogger(__name__)
@@ -89,13 +90,12 @@ async def lifespan(app: FastAPI):
     """Initialize services on startup and release them on shutdown."""
     startup_id = uuid4().hex
     try:
-        logger.info(
-            "Starting initialization sequence [correlation_id=%s]...", startup_id
-        )
+        logger.info("Starting initialization sequence [correlation_id=%s]...", startup_id)
         # 1. Initialize RAG components when enabled. Failures still abort
         #    startup in this mode, so RAG can never look ready when it is broken.
         if settings.rag_enabled:
             from rag import ensure_index_ready
+
             ensure_index_ready()
 
             # The listener exists only to rebuild RAG insights, so it is not
@@ -115,7 +115,7 @@ async def lifespan(app: FastAPI):
         )
     except Exception as e:
         logger.error("🚨 Startup failed [correlation_id=%s]: %s", startup_id, str(e))
-        raise RuntimeError(f"Startup failed: {str(e)}")
+        raise RuntimeError(f"Startup failed: {str(e)}") from e
 
     yield
 
@@ -129,7 +129,8 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(
             "Failed to stop notification listener [correlation_id=%s]: %s",
-            shutdown_id, e,
+            shutdown_id,
+            e,
         )
     try:
         engine.dispose()
@@ -137,7 +138,8 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(
             "Failed to dispose database engine [correlation_id=%s]: %s",
-            shutdown_id, e,
+            shutdown_id,
+            e,
         )
     try:
         reset_state()
@@ -145,7 +147,8 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(
             "Failed to clear RAG state [correlation_id=%s]: %s",
-            shutdown_id, e,
+            shutdown_id,
+            e,
         )
     logger.info(
         "✅ Backend services shut down successfully [correlation_id=%s]",
@@ -185,10 +188,12 @@ async def generate_comparison(request: ComparisonRequest) -> dict:
         raise FastAPIHTTPException(status_code=404, detail="No data found")
 
     if request.kind in {"hotel", "country", "segment"}:
-        result = comparisons.compare_dimension(
-            df, request.metric, request.kind, request.filters
-        )
+        result = comparisons.compare_dimension(df, request.metric, request.kind, request.filters)
     elif request.kind == "year_over_year":
+        # ComparisonRequest's model validator guarantees both year fields for
+        # this kind, so a direct call cannot reach the helper with None here.
+        assert request.year is not None
+        assert request.baseline_year is not None
         result = comparisons.year_over_year(
             df,
             request.metric,
@@ -197,6 +202,12 @@ async def generate_comparison(request: ComparisonRequest) -> dict:
             request.filters,
         )
     else:
+        # Same validator guarantee for all four period fields (the only other
+        # remaining kind at this point is period_over_period).
+        assert request.year is not None
+        assert request.month is not None
+        assert request.baseline_year is not None
+        assert request.baseline_month is not None
         result = comparisons.period_over_period(
             df,
             request.metric,
@@ -216,9 +227,7 @@ async def generate_comparison(request: ComparisonRequest) -> dict:
 @app.middleware("http")
 async def enforce_rate_limit(request: Request, call_next):
     """Return a unified 429 when the caller exceeds the sliding-window limits."""
-    if settings.rate_limit_requests_per_minute <= 0 or abuse.is_rate_limit_exempt(
-        request.url.path
-    ):
+    if settings.rate_limit_requests_per_minute <= 0 or abuse.is_rate_limit_exempt(request.url.path):
         return await call_next(request)
     key = abuse.hash_caller(
         abuse.caller_identity(
@@ -324,9 +333,7 @@ async def observe_request(request: Request, call_next):
                 method = request.method
                 path = observability.path_template(request.scope)
                 duration_ms = (observability.steady_clock() - started) * 1000.0
-                observability.inc(
-                    "http_requests_total", method=method, path=path, status=status
-                )
+                observability.inc("http_requests_total", method=method, path=path, status=status)
                 observability.observe(
                     "http_request_duration_ms",
                     duration_ms,
@@ -452,7 +459,7 @@ def error_response(
     code: str,
     status_code: int,
     request_id: str,
-    headers: dict | None = None,
+    headers: Mapping[str, str] | None = None,
 ) -> JSONResponse:
     """Build a response that always follows the ErrorResponse schema."""
     response_headers = dict(headers or {})
@@ -463,9 +470,7 @@ def error_response(
         response_headers[observability.TRACE_HEADER] = trace_id
     return JSONResponse(
         status_code=status_code,
-        content=ErrorResponse(
-            detail=detail, code=code, request_id=request_id
-        ).model_dump(),
+        content=ErrorResponse(detail=detail, code=code, request_id=request_id).model_dump(),
         headers=response_headers,
     )
 
@@ -513,9 +518,7 @@ def token_quota_decision(
 
 
 @app.exception_handler(StarletteHTTPException)
-async def http_exception_handler(
-    request: Request, exc: StarletteHTTPException
-) -> JSONResponse:
+async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     """Return deliberate HTTP failures using the unified error schema."""
     request_id = new_request_id()
     detail = exc.detail if isinstance(exc.detail, str) else "HTTP error"
@@ -530,7 +533,12 @@ async def http_exception_handler(
 
 # FastAPIHTTPException is a subclass of StarletteHTTPException; register both so
 # route-raised errors are not captured by FastAPI's more specific built-in handler.
-app.add_exception_handler(FastAPIHTTPException, http_exception_handler)
+app.add_exception_handler(
+    FastAPIHTTPException,
+    # The handler is registered for this exact HTTPException subclass; the
+    # Starlette protocol signature is contravariant in the exception type.
+    http_exception_handler,  # type: ignore[arg-type] # registered for this subclass
+)
 
 
 @app.exception_handler(RequestValidationError)
@@ -584,4 +592,5 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run("main:app", host=settings.api_host, port=settings.api_port, reload=True)

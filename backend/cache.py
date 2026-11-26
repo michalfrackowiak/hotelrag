@@ -221,9 +221,7 @@ class AnalyticsCache:
                 self._entries.clear()
             else:
                 owner = normalize_scope(scope)
-                keys = [
-                    key for key, entry in self._entries.items() if entry.scope == owner
-                ]
+                keys = [key for key, entry in self._entries.items() if entry.scope == owner]
                 for key in keys:
                     del self._entries[key]
                 removed = len(keys)

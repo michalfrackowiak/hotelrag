@@ -41,9 +41,16 @@ def _decode_plotly_arrays(value):
             code = str(value["dtype"]).lower()
             width = code[1:] if len(code) > 1 else "8"
             formats = {
-                "f4": "f", "f8": "d",
-                "i1": "b", "i2": "h", "i4": "i", "i8": "q",
-                "u1": "B", "u2": "H", "u4": "I", "u8": "Q",
+                "f4": "f",
+                "f8": "d",
+                "i1": "b",
+                "i2": "h",
+                "i4": "i",
+                "i8": "q",
+                "u1": "B",
+                "u2": "H",
+                "u4": "I",
+                "u8": "Q",
             }
             fmt = formats.get(("f" if code.startswith("f") else code[0]) + width)
             if fmt is None:
@@ -116,21 +123,17 @@ def test_cancellation_counts_and_rates_match_golden_periods(
         assert int(period_rows["is_canceled"].sum()) == period["cancellations"]
 
     assert len(golden_df) == golden_expected["dataset"]["row_count"]
-    assert int(golden_df["is_canceled"].sum()) == golden_expected[
-        "dataset"
-    ]["cancelled_row_count"]
+    assert int(golden_df["is_canceled"].sum()) == golden_expected["dataset"]["cancelled_row_count"]
 
 
 def test_geographical_dist_matches_golden_counts_and_drops_blank_country(
     golden_df: pd.DataFrame, golden_charts: dict, golden_expected: dict
 ) -> None:
     trace = _traces(golden_charts["geographical_dist"])[0]
-    country_counts = dict(zip(trace["y"], trace["x"]))
+    country_counts = dict(zip(trace["y"], trace["x"], strict=False))
 
     assert country_counts == golden_expected["geographical_dist"]
-    assert set(trace["y"]) == set(
-        golden_expected["missing_values"]["expected_country_labels"]
-    )
+    assert set(trace["y"]) == set(golden_expected["missing_values"]["expected_country_labels"])
     assert int(golden_df["country"].isna().sum()) == len(
         golden_expected["missing_values"]["blank_country_rows"]
     )
@@ -145,22 +148,22 @@ def test_adr_distribution_groups_by_hotel_and_excludes_blank_adr(
     assert set(by_hotel) == set(golden_expected["adr_by_hotel"])
     for hotel, expected_values in golden_expected["adr_by_hotel"].items():
         assert by_hotel[hotel] == pytest.approx(expected_values)
-        assert len(by_hotel[hotel]) == golden_expected["missing_values"][
-            "expected_adr_point_counts"
-        ][hotel]
+        assert (
+            len(by_hotel[hotel])
+            == golden_expected["missing_values"]["expected_adr_point_counts"][hotel]
+        )
 
 
 def test_stay_duration_by_hotel_matches_golden_means_including_zero_stay_row(
     golden_df: pd.DataFrame, golden_charts: dict, golden_expected: dict
 ) -> None:
     traces = _traces(golden_charts["stay_duration"])
-    by_metric = {trace["name"]: dict(zip(trace["x"], trace["y"])) for trace in traces}
+    by_metric = {trace["name"]: dict(zip(trace["x"], trace["y"], strict=False)) for trace in traces}
 
     assert set(by_metric) == {"stays_in_week_nights", "stays_in_weekend_nights"}
     for metric, series in by_metric.items():
         expected = {
-            hotel: values[metric]
-            for hotel, values in golden_expected["stay_by_hotel"].items()
+            hotel: values[metric] for hotel, values in golden_expected["stay_by_hotel"].items()
         }
         assert series == pytest.approx(expected)
 

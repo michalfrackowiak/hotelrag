@@ -8,8 +8,8 @@ The connection URL is provided by migrations/env.py from env-based settings;
 there are no hardcoded credentials or URLs in this migration.
 """
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "0001"

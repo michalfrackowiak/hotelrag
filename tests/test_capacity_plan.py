@@ -157,7 +157,10 @@ def test_docs_do_not_claim_measured_results() -> None:
     """Every doc must disclaim results and avoid result-claim phrasing."""
     no_baseline_phrases = ("not measured", "no measured", "no load test", "no fault was injected")
     claim_patterns = (
-        re.compile(r"\b(?:we|team|harness|compose stack)\s+(?:measured|observed|achieved|benchmarked)\b", re.I),
+        re.compile(
+            r"\b(?:we|team|harness|compose stack)\s+(?:measured|observed|achieved|benchmarked)\b",
+            re.I,
+        ),
         # Require a number after the metric so "achieved RPS" (a field to
         # record) is not mistaken for a claim such as "measured p95 of 250 ms".
         re.compile(

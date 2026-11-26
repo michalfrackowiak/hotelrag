@@ -15,7 +15,6 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-
 import tenancy
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -148,9 +147,7 @@ def test_tenant_context_validates_slugs_and_sources() -> None:
 def test_scope_cache_key_is_stable_opaque_and_tenant_specific() -> None:
     base_key = "analytics:deadbeef"
     alice_property_one = tenancy.TenantContext("acme", "p1")
-    same_scope_verified = tenancy.TenantContext(
-        "acme", "p1", source=tenancy.SOURCE_VERIFIED_CLAIM
-    )
+    same_scope_verified = tenancy.TenantContext("acme", "p1", source=tenancy.SOURCE_VERIFIED_CLAIM)
     alice_property_two = tenancy.TenantContext("acme", "p2")
     other_tenant = tenancy.TenantContext("other", "p1")
 
@@ -190,17 +187,12 @@ def test_assert_same_tenant_allows_matching_scope_only() -> None:
 def test_assert_same_tenant_denies_unknown_callers_and_unverified_headers() -> None:
     resource = tenancy.TenantContext("acme", "p1")
     header_caller = tenancy.TenantContext("acme", "p1", source=tenancy.SOURCE_HEADER)
-    verified_caller = tenancy.TenantContext(
-        "acme", "p1", source=tenancy.SOURCE_VERIFIED_CLAIM
-    )
+    verified_caller = tenancy.TenantContext("acme", "p1", source=tenancy.SOURCE_VERIFIED_CLAIM)
 
     assert tenancy.assert_same_tenant(resource, header_caller) is None
     with pytest.raises(tenancy.CrossTenantAccessError):
         tenancy.assert_same_tenant(resource, header_caller, require_verified=True)
-    assert (
-        tenancy.assert_same_tenant(resource, verified_caller, require_verified=True)
-        is None
-    )
+    assert tenancy.assert_same_tenant(resource, verified_caller, require_verified=True) is None
     for unknown_caller in (None, "bad/tenant", {}):
         with pytest.raises(tenancy.CrossTenantAccessError):
             tenancy.assert_same_tenant(resource, unknown_caller)
@@ -249,7 +241,7 @@ def test_scope_filters_reports_unsupported_fields_and_layers(
 def test_scope_filters_handles_missing_filters(fake_schema: Callable) -> None:
     tenant = tenancy.TenantContext("acme", None)
 
-    supported = fake_schema(with_tenant_fields=True)
+    fake_schema(with_tenant_fields=True)
     result = tenancy.scope_filters(None, tenant)
     assert result.filters is not None
     assert result.filters.tenant_id == "acme"
@@ -330,9 +322,7 @@ def test_tenant_scope_report_matches_current_code_facts() -> None:
     for layer, entry in report.items():
         assert entry["status"] == _derived_status(layer), layer
     # No layer may be claimed as enforced while ADR-0003 is unsigned.
-    assert all(
-        entry["status"] != tenancy.SCOPE_ENFORCED for entry in report.values()
-    )
+    assert all(entry["status"] != tenancy.SCOPE_ENFORCED for entry in report.values())
     assert report[tenancy.LAYER_DATABASE]["status"] == tenancy.SCOPE_NONE
     assert report[tenancy.LAYER_CACHE]["status"] == tenancy.SCOPE_PARTIAL
     assert report[tenancy.LAYER_FAISS_DOCUMENTS]["status"] == tenancy.SCOPE_NONE
@@ -349,7 +339,7 @@ def test_tenant_scope_report_evidence_references_real_symbols() -> None:
         tenancy.SCOPE_PARTIAL,
         tenancy.SCOPE_NONE,
     }
-    for layer, entry in report.items():
+    for _layer, entry in report.items():
         assert entry["status"] in valid_statuses
         assert entry["evidence"].strip()
         assert "ADR-0003" in entry["blocked_by"]

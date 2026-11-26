@@ -40,10 +40,7 @@ def _golden_values() -> dict[str, float | int]:
     # One row has a blank ADR; it is excluded from the mean, as documented.
     adrs = [float(row["adr"]) for row in rows if row["adr"].strip()]
     lead_times = [int(row["lead_time"]) for row in rows]
-    stays = [
-        int(row["stays_in_week_nights"]) + int(row["stays_in_weekend_nights"])
-        for row in rows
-    ]
+    stays = [int(row["stays_in_week_nights"]) + int(row["stays_in_weekend_nights"]) for row in rows]
     cancellations = sum(int(row["is_canceled"]) for row in rows)
 
     return {

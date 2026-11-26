@@ -9,10 +9,10 @@ import json
 import logging
 import re
 
+import abuse
 import pytest
 from fastapi.testclient import TestClient
 
-import abuse
 import config
 import main
 
@@ -263,9 +263,7 @@ def test_main_exposes_thin_audit_and_quota_helpers(
     main.audit_action("share", target_id="view-9", outcome="denied")
     assert caplog_records and json.loads(caplog_records[-1][1])["target_id"] == "view-9"
 
-    decision = main.token_quota_decision(
-        "x" * 400, caller="alice", client_host="testclient"
-    )
+    decision = main.token_quota_decision("x" * 400, caller="alice", client_host="testclient")
     assert decision.allowed
     # Zero quota is the test default, so no consumption is recorded.
     assert decision.limit == 0

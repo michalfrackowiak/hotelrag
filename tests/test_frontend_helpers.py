@@ -9,7 +9,6 @@ exactly as it does when Streamlit runs ``frontend/main.py``.
 from types import SimpleNamespace
 
 import pytest
-
 from api_client import (
     DEFAULT_API_ENDPOINT,
     api_error_message,
@@ -46,9 +45,7 @@ def test_get_api_endpoint_accepts_custom_absolute_url(
 @pytest.mark.parametrize(
     "value", ["not-a-url", "ftp://example.com", "http://", "//example.com/api"]
 )
-def test_get_api_endpoint_rejects_invalid_url(
-    monkeypatch: pytest.MonkeyPatch, value: str
-) -> None:
+def test_get_api_endpoint_rejects_invalid_url(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
     monkeypatch.setenv("FRONTEND_API_ENDPOINT", value)
 
     with pytest.raises(ValueError, match="FRONTEND_API_ENDPOINT"):
@@ -76,9 +73,7 @@ def test_get_request_timeout_accepts_custom_values(
     assert get_request_timeout() == (2.5, 60.0)
 
 
-@pytest.mark.parametrize(
-    "value", ["", "abc", "nan", "NaN", "inf", "-inf", "0", "-1"]
-)
+@pytest.mark.parametrize("value", ["", "abc", "nan", "NaN", "inf", "-inf", "0", "-1"])
 def test_invalid_connect_timeout_falls_back_to_default(
     monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
@@ -88,9 +83,7 @@ def test_invalid_connect_timeout_falls_back_to_default(
     assert get_request_timeout() == (5.0, 30.0)
 
 
-@pytest.mark.parametrize(
-    "value", ["", "abc", "nan", "NaN", "inf", "-inf", "0", "-1"]
-)
+@pytest.mark.parametrize("value", ["", "abc", "nan", "NaN", "inf", "-inf", "0", "-1"])
 def test_invalid_read_timeout_falls_back_to_default(
     monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
@@ -131,8 +124,7 @@ def test_extract_error_detail_from_validation_list() -> None:
     }
 
     assert extract_error_detail(payload) == (
-        "body.question: Field required; body.count: Invalid value; "
-        "Missing location; plain item"
+        "body.question: Field required; body.count: Invalid value; Missing location; plain item"
     )
 
 
@@ -170,15 +162,11 @@ def test_api_error_message_includes_code_and_request_id() -> None:
 
 
 def test_api_error_message_without_optional_context() -> None:
-    assert api_error_message(_fake_response({"detail": "No data found"}, 404)) == (
-        "No data found"
-    )
+    assert api_error_message(_fake_response({"detail": "No data found"}, 404)) == ("No data found")
 
 
 def test_api_error_message_falls_back_to_legacy_error() -> None:
-    assert api_error_message(_fake_response({"error": "Legacy failure"})) == (
-        "Legacy failure"
-    )
+    assert api_error_message(_fake_response({"error": "Legacy failure"})) == ("Legacy failure")
 
 
 def test_api_error_message_handles_validation_error_list() -> None:

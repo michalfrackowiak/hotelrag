@@ -5,9 +5,10 @@ import shutil
 import tempfile
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
+import abuse
 import pandas as pd
 from fastapi import APIRouter, Header, HTTPException
 from langchain.chains import create_history_aware_retriever, create_retrieval_chain
@@ -15,7 +16,7 @@ from langchain.chains.combine_documents import create_stuff_documents_chain
 from langchain.prompts import PromptTemplate
 from langchain_community.vectorstores import FAISS
 from langchain_ollama import OllamaEmbeddings, OllamaLLM
-import abuse
+
 import metrics
 import repository
 import safety
@@ -23,10 +24,10 @@ from config import settings
 from filters import apply_filters
 from provenance import build_provenance, period_label
 from schemas import (
+    AnalyticsFilters,
     AskRequest,
     AskResponse,
     AskStatus,
-    AnalyticsFilters,
     Citation,
     CleanupSessionsResponse,
     DeleteSessionResponse,
@@ -89,9 +90,7 @@ def _acquire_index_lock() -> None:
     """Wait for the rebuild lock; raise instead of waiting forever on contention."""
     timeout = settings.rag_index_lock_timeout_seconds
     if not _index_lock.acquire(timeout=timeout):
-        raise TimeoutError(
-            f"Timed out after {timeout} seconds waiting for the FAISS index lock"
-        )
+        raise TimeoutError(f"Timed out after {timeout} seconds waiting for the FAISS index lock")
 
 
 def _index_files_present(index_dir: Path) -> bool:
@@ -179,9 +178,9 @@ def build_insight_texts(
     its category, so ``update_insights`` can pass it straight to FAISS.
     """
     bookings = metrics.prepare_bookings(df)
-    provenance = build_provenance(
-        filters=filters, period=period_label(filters)
-    ).model_dump(mode="json")
+    provenance = build_provenance(filters=filters, period=period_label(filters)).model_dump(
+        mode="json"
+    )
 
     def _insight(
         text: str,
@@ -407,7 +406,7 @@ def _build_qa_chain(store: Any) -> Any:
             "Question:\n{input}\n"
             "Answer:"
         ),
-        input_variables=["chat_history", "context", "input"]
+        input_variables=["chat_history", "context", "input"],
     )
     retriever_chain = create_history_aware_retriever(llm, store.as_retriever(), prompt_template)
     document_chain = create_stuff_documents_chain(llm, prompt_template)
@@ -593,11 +592,7 @@ def _document_matches_keys(metadata: dict[str, Any], keys: dict[str, set[str]]) 
             return True
         if hotels and value.get("hotel") is not None and str(value["hotel"]) in hotels:
             return True
-        if (
-            countries
-            and value.get("country") is not None
-            and str(value["country"]) in countries
-        ):
+        if countries and value.get("country") is not None and str(value["country"]) in countries:
             return True
     return False
 
@@ -672,9 +667,7 @@ def _incremental_update(keys: dict[str, set[str]]) -> bool:
     existing_pairs = [(doc.page_content, doc.metadata) for doc in existing]
 
     df = apply_filters(repository.fetch_filtered_bookings(None), None)
-    fresh_pairs = [
-        (str(text), dict(text.metadata)) for text in build_insight_texts(df, None)
-    ]
+    fresh_pairs = [(str(text), dict(text.metadata)) for text in build_insight_texts(df, None)]
 
     affected = {
         _document_identity(metadata)
@@ -685,9 +678,7 @@ def _incremental_update(keys: dict[str, set[str]]) -> bool:
         logger.info("No insight documents match the changed keys; index unchanged.")
         return True
 
-    existing_identities = {
-        _document_identity(metadata) for _, metadata in existing_pairs
-    }
+    existing_identities = {_document_identity(metadata) for _, metadata in existing_pairs}
     merged: dict[tuple, tuple[str, dict[str, Any]]] = {}
     for text, metadata in existing_pairs:
         identity = _document_identity(metadata)
@@ -782,10 +773,13 @@ def _search_with_scores(query: str, k: int | None = None) -> list[tuple[Any, flo
             scored = with_scores(query)
         return [(document, _as_score(score)) for document, score in scored]
 
+    # A cast keeps the runtime call unchanged (including the AttributeError if
+    # the store was never built); tests also substitute FAISS-shaped fakes here.
+    store = cast(FAISS, vector_store)
     try:
-        documents = vector_store.similarity_search(query, k=k)
+        documents = store.similarity_search(query, k=k)
     except TypeError:  # simple fakes may not accept a k argument
-        documents = vector_store.similarity_search(query)
+        documents = store.similarity_search(query)
     return [(document, None) for document in documents]
 
 
@@ -877,8 +871,7 @@ async def answer_question(
         return _record_answer(session_id, abuse.QUOTA_EXCEEDED_DETAIL, "refused")
 
     chat_history_str = "\n".join(
-        f"{msg['role']}: {msg['content']}"
-        for msg in session_store.get_history(session_id)
+        f"{msg['role']}: {msg['content']}" for msg in session_store.get_history(session_id)
     )
 
     retrieved = _search_with_scores(user_query)
@@ -891,14 +884,10 @@ async def answer_question(
 
     insights_text = "\n".join([doc.page_content for doc, _ in retrieved])
 
-    result = qa_chain.invoke({
-        "input": user_query,
-        "chat_history": chat_history_str,
-        "context": insights_text
-    })
-    return _record_answer(
-        session_id, result["answer"], "answered", _citations_from(retrieved)
+    result = qa_chain.invoke(
+        {"input": user_query, "chat_history": chat_history_str, "context": insights_text}
     )
+    return _record_answer(session_id, result["answer"], "answered", _citations_from(retrieved))
 
 
 @router.delete(

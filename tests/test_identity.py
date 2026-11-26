@@ -10,13 +10,13 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+import identity
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 import config
-import identity
 import main
 from config import Settings
 
@@ -325,9 +325,7 @@ def test_enabled_auth_accepts_valid_oidc_settings() -> None:
         ("oidc_jwks_url", "/relative/jwks.json"),
     ],
 )
-def test_enabled_auth_rejects_incomplete_or_insecure_settings(
-    field: str, value: object
-) -> None:
+def test_enabled_auth_rejects_incomplete_or_insecure_settings(field: str, value: object) -> None:
     with pytest.raises(ValueError, match=field.upper()):
         _settings(**_oidc_values(**{field: value}))
 
@@ -354,9 +352,7 @@ def test_validation_errors_name_the_field_without_echoing_values() -> None:
         ("auth_optional_paths", ["relative/path"]),
     ],
 )
-def test_invalid_supporting_auth_settings_are_rejected(
-    field: str, value: object
-) -> None:
+def test_invalid_supporting_auth_settings_are_rejected(field: str, value: object) -> None:
     with pytest.raises(ValueError):
         _settings(**{field: value})
 

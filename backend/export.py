@@ -23,8 +23,8 @@ import html
 import io
 import json
 import logging
-from datetime import datetime, timezone
-from typing import Literal
+from datetime import UTC, datetime
+from typing import Literal, SupportsFloat, cast
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, Response
@@ -167,9 +167,7 @@ def _metadata_pairs(request: ExportRequest, provenance: dict) -> list[tuple[str,
 def _load_filtered_rows(request: ExportRequest):
     """Return at most ``max_rows`` filtered rows, or None on a read failure."""
     try:
-        rows = repository.fetch_filtered_bookings(
-            request.filters, columns=_EXPORT_COLUMNS
-        )
+        rows = repository.fetch_filtered_bookings(request.filters, columns=_EXPORT_COLUMNS)
         rows = apply_filters(rows, request.filters)
         return rows.head(request.max_rows)
     except Exception:
@@ -210,7 +208,7 @@ def _format_kpi(value: object) -> str:
     if isinstance(value, int):
         return str(value)
     try:
-        number = float(value)
+        number = float(cast(SupportsFloat | str, value))
     except (TypeError, ValueError):
         return "not available"
     if number != number:
@@ -231,9 +229,7 @@ def _data_table(columns, row_values) -> list[str]:
     return parts
 
 
-def _render_html(
-    rows, metadata_pairs: list[tuple[str, str]], *, include_charts: bool
-) -> str:
+def _render_html(rows, metadata_pairs: list[tuple[str, str]], *, include_charts: bool) -> str:
     """Render a standalone, JS-free report with all values HTML-escaped."""
     kpis = metrics.kpi_summary(rows)
     parts = [
@@ -255,8 +251,7 @@ def _render_html(
     ]
     for key, value in metadata_pairs:
         parts.append(
-            f"<dt>{html.escape(key, quote=True)}</dt>"
-            f"<dd>{html.escape(value, quote=True)}</dd>"
+            f"<dt>{html.escape(key, quote=True)}</dt><dd>{html.escape(value, quote=True)}</dd>"
         )
     parts.append("</dl>")
 
@@ -264,10 +259,7 @@ def _render_html(
     parts.extend(
         _data_table(
             ("Metric", "Value"),
-            (
-                (label, _format_kpi(kpis.get(key)))
-                for key, label in _KPI_LABELS.items()
-            ),
+            ((label, _format_kpi(kpis.get(key))) for key, label in _KPI_LABELS.items()),
         )
     )
 
@@ -276,9 +268,7 @@ def _render_html(
     if selected.empty:
         parts.append("<p>No rows matched the active filters.</p>")
     else:
-        parts.extend(
-            _data_table(selected.columns, selected.itertuples(index=False, name=None))
-        )
+        parts.extend(_data_table(selected.columns, selected.itertuples(index=False, name=None)))
 
     parts.append("<h2>Metric definitions</h2>")
     parts.extend(
@@ -304,9 +294,7 @@ def _render_html(
             ("Bookings by month", metrics.monthly_bookings(rows)),
         ):
             parts.append(f"<h3>{html.escape(title, quote=True)}</h3>")
-            parts.extend(
-                _data_table(frame.columns, frame.itertuples(index=False, name=None))
-            )
+            parts.extend(_data_table(frame.columns, frame.itertuples(index=False, name=None)))
 
     parts.extend(("</body>", "</html>", ""))
     return "\n".join(parts)
@@ -314,7 +302,7 @@ def _render_html(
 
 def _filename(fmt: str, generated_at: datetime) -> str:
     """Build a safe, deterministic attachment name with no user input."""
-    stamp = generated_at.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = generated_at.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
     return f"hotel-export-{stamp}.{fmt}"
 
 
@@ -358,9 +346,7 @@ async def export_report(request: ExportRequest) -> Response:
             content = _render_csv(rows, metadata_pairs)
             media_type = "text/csv; charset=utf-8"
         else:
-            content = _render_html(
-                rows, metadata_pairs, include_charts=request.include_charts
-            )
+            content = _render_html(rows, metadata_pairs, include_charts=request.include_charts)
             media_type = "text/html; charset=utf-8"
     except Exception:
         logger.exception("Export rendering failed")

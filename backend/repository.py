@@ -12,11 +12,11 @@ connection details or credentials are logged.
 from collections.abc import Sequence
 
 import pandas as pd
+from models import HotelBooking
 from sqlalchemy import Select, bindparam, case, func, select
 
 import metrics
 from data_gen import engine
-from models import HotelBooking
 from schemas import AnalyticsFilters, arrival_month_key
 
 # models.py exposes the declarative class, not a module-level Table object.
@@ -76,17 +76,13 @@ def _month_number_sql(column):
     )
 
 
-def apply_filters_to_select(
-    statement: Select, filters: AnalyticsFilters | None
-) -> Select:
+def apply_filters_to_select(statement: Select, filters: AnalyticsFilters | None) -> Select:
     """Add the shared filter predicates to ``statement`` using bound values."""
     if filters is None:
         return statement
 
     if filters.hotel is not None:
-        statement = statement.where(
-            hotel_bookings.c.hotel == bindparam("p_hotel", filters.hotel)
-        )
+        statement = statement.where(hotel_bookings.c.hotel == bindparam("p_hotel", filters.hotel))
     if filters.country is not None:
         statement = statement.where(
             hotel_bookings.c.country == bindparam("p_country", filters.country)
@@ -98,13 +94,11 @@ def apply_filters_to_select(
         )
     if filters.is_canceled is not None:
         statement = statement.where(
-            hotel_bookings.c.is_canceled
-            == bindparam("p_is_canceled", filters.is_canceled)
+            hotel_bookings.c.is_canceled == bindparam("p_is_canceled", filters.is_canceled)
         )
     if filters.market_segment is not None:
         statement = statement.where(
-            hotel_bookings.c.market_segment
-            == bindparam("p_market_segment", filters.market_segment)
+            hotel_bookings.c.market_segment == bindparam("p_market_segment", filters.market_segment)
         )
     if filters.dataset_version is not None:
         statement = statement.where(
@@ -112,10 +106,7 @@ def apply_filters_to_select(
             == bindparam("p_dataset_version", filters.dataset_version)
         )
 
-    date_active = (
-        filters.arrival_date_from is not None
-        or filters.arrival_date_to is not None
-    )
+    date_active = filters.arrival_date_from is not None or filters.arrival_date_to is not None
     if date_active:
         year_col = hotel_bookings.c.arrival_date_year
         month_col = hotel_bookings.c.arrival_date_month
@@ -152,13 +143,11 @@ def apply_filters_to_select(
         statement = statement.where(non_blank)
         if filters.month_from is not None:
             statement = statement.where(
-                _month_number_sql(month_col)
-                >= bindparam("p_month_from", filters.month_from)
+                _month_number_sql(month_col) >= bindparam("p_month_from", filters.month_from)
             )
         if filters.month_to is not None:
             statement = statement.where(
-                _month_number_sql(month_col)
-                <= bindparam("p_month_to", filters.month_to)
+                _month_number_sql(month_col) <= bindparam("p_month_to", filters.month_to)
             )
     return statement
 
@@ -230,9 +219,7 @@ def fetch_sample_rows(
 
 def build_count_select(filters: AnalyticsFilters | None = None) -> Select:
     """Build a COUNT(*) statement carrying the very same bound predicates."""
-    return apply_filters_to_select(
-        select(func.count()).select_from(hotel_bookings), filters
-    )
+    return apply_filters_to_select(select(func.count()).select_from(hotel_bookings), filters)
 
 
 def count_filtered_rows(filters: AnalyticsFilters | None = None) -> int:
@@ -299,13 +286,10 @@ def _order_by_period(statement: Select, year, month) -> Select:
 
 def _revenue_sql():
     """Stored revenue wins; derive from adr and nights only when missing."""
-    nights = (
-        func.coalesce(hotel_bookings.c.stays_in_week_nights, 0)
-        + func.coalesce(hotel_bookings.c.stays_in_weekend_nights, 0)
+    nights = func.coalesce(hotel_bookings.c.stays_in_week_nights, 0) + func.coalesce(
+        hotel_bookings.c.stays_in_weekend_nights, 0
     )
-    return func.coalesce(
-        hotel_bookings.c.revenue, func.coalesce(hotel_bookings.c.adr, 0) * nights
-    )
+    return func.coalesce(hotel_bookings.c.revenue, func.coalesce(hotel_bookings.c.adr, 0) * nights)
 
 
 def build_revenue_by_period_select(
@@ -342,37 +326,32 @@ def build_cancellation_rate_by_period_select(
     """SQL twin of ``metrics.cancellation_rate_by_period`` with identical columns."""
     year = _period_year_sql()
     month = _period_month_sql()
-    grouped = (
-        select(
-            year.label("arrival_date_year"),
-            month.label("arrival_date_month"),
-            func.count().label("total_bookings"),
-            func.sum(
-                case((hotel_bookings.c.is_canceled == 1, 1), else_=0)
-            ).label("cancellations"),
-        )
-        .group_by(hotel_bookings.c.arrival_date_year, hotel_bookings.c.arrival_date_month)
-    )
-    grouped = apply_filters_to_select(grouped, filters).subquery()
+    grouped = select(
+        year.label("arrival_date_year"),
+        month.label("arrival_date_month"),
+        func.count().label("total_bookings"),
+        func.sum(case((hotel_bookings.c.is_canceled == 1, 1), else_=0)).label("cancellations"),
+    ).group_by(hotel_bookings.c.arrival_date_year, hotel_bookings.c.arrival_date_month)
+    sub = apply_filters_to_select(grouped, filters).subquery()
     statement = select(
-        grouped.c.arrival_date_year,
-        grouped.c.arrival_date_month,
+        sub.c.arrival_date_year,
+        sub.c.arrival_date_month,
         func.make_date(
-            grouped.c.arrival_date_year,
-            _month_number_sql(grouped.c.arrival_date_month),
+            sub.c.arrival_date_year,
+            _month_number_sql(sub.c.arrival_date_month),
             1,
         ).label("date"),
-        grouped.c.total_bookings,
-        grouped.c.cancellations,
+        sub.c.total_bookings,
+        sub.c.cancellations,
         func.coalesce(
-            grouped.c.cancellations * 100.0 / func.nullif(grouped.c.total_bookings, 0),
+            sub.c.cancellations * 100.0 / func.nullif(sub.c.total_bookings, 0),
             0,
         ).label("cancellation_rate"),
     )
     return _order_by_period(
         statement,
-        grouped.c.arrival_date_year,
-        grouped.c.arrival_date_month,
+        sub.c.arrival_date_year,
+        sub.c.arrival_date_month,
     )
 
 
@@ -447,27 +426,22 @@ def build_stay_by_hotel_select(filters: AnalyticsFilters | None = None) -> Selec
     Missing stay counts are coalesced to 0 before averaging, matching the
     zero-fill in ``metrics.prepare_bookings``; zero-stay rows are retained.
     """
-    grouped = (
-        select(
-            hotel_bookings.c.hotel.label("hotel"),
-            func.avg(
-                func.coalesce(hotel_bookings.c.stays_in_week_nights, 0)
-            ).label("stays_in_week_nights"),
-            func.avg(
-                func.coalesce(hotel_bookings.c.stays_in_weekend_nights, 0)
-            ).label("stays_in_weekend_nights"),
-        )
-        .group_by(hotel_bookings.c.hotel)
-    )
-    grouped = apply_filters_to_select(grouped, filters).subquery()
+    grouped = select(
+        hotel_bookings.c.hotel.label("hotel"),
+        func.avg(func.coalesce(hotel_bookings.c.stays_in_week_nights, 0)).label(
+            "stays_in_week_nights"
+        ),
+        func.avg(func.coalesce(hotel_bookings.c.stays_in_weekend_nights, 0)).label(
+            "stays_in_weekend_nights"
+        ),
+    ).group_by(hotel_bookings.c.hotel)
+    sub = apply_filters_to_select(grouped, filters).subquery()
     statement = select(
-        grouped.c.hotel,
-        grouped.c.stays_in_week_nights,
-        grouped.c.stays_in_weekend_nights,
-        (
-            grouped.c.stays_in_week_nights + grouped.c.stays_in_weekend_nights
-        ).label("total_stay"),
-    ).order_by(grouped.c.hotel)
+        sub.c.hotel,
+        sub.c.stays_in_week_nights,
+        sub.c.stays_in_weekend_nights,
+        (sub.c.stays_in_week_nights + sub.c.stays_in_weekend_nights).label("total_stay"),
+    ).order_by(sub.c.hotel)
     return statement
 
 

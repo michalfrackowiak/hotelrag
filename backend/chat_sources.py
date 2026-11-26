@@ -121,7 +121,7 @@ def _safe_rows(frame) -> list[dict]:
 def build_source_payload(
     request: SourceInspectRequest,
     sample_fn: Callable[..., object] | None = None,
-    count_fn: Callable[..., object] | None = None,
+    count_fn: Callable[..., int] | None = None,
     columns: Sequence[str] = _ALLOWED_COLUMNS,
 ) -> dict:
     """Run the two bounded reads and compose the inspection payload.
@@ -142,9 +142,7 @@ def build_source_payload(
     )
     total = int(count(request.filters))
     return {
-        "filters": (
-            request.filters.model_dump(exclude_none=True) if request.filters else {}
-        ),
+        "filters": (request.filters.model_dump(exclude_none=True) if request.filters else {}),
         "period": request.period,
         "dimension": request.dimension,
         "metric": request.metric,
@@ -180,6 +178,4 @@ async def inspect_citation_source(request: SourceInspectRequest) -> dict:
     except Exception:
         # Log the full failure server-side only; the client sees a safe message.
         logger.exception("Source inspection failed")
-        raise HTTPException(
-            status_code=503, detail="Source inspection unavailable"
-        ) from None
+        raise HTTPException(status_code=503, detail="Source inspection unavailable") from None

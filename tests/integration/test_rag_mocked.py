@@ -95,9 +95,7 @@ def test_update_insights_and_ask_with_mocked_ollama(
     monkeypatch.setattr(rag, "qa_chain", None)
     monkeypatch.setattr(rag, "session_store", sessions.SessionStore())
     # The insight rebuild reads bookings with pandas; keep it fully in memory.
-    monkeypatch.setattr(
-        rag.pd, "read_sql", lambda *args, **kwargs: _booking_frame().copy()
-    )
+    monkeypatch.setattr(rag.pd, "read_sql", lambda *args, **kwargs: _booking_frame().copy())
 
     embedding_calls: list[dict] = []
     llm_calls: list[dict] = []
@@ -117,9 +115,7 @@ def test_update_insights_and_ask_with_mocked_ollama(
     monkeypatch.setattr(
         rag, "create_history_aware_retriever", lambda llm, retriever, prompt: retriever
     )
-    monkeypatch.setattr(
-        rag, "create_stuff_documents_chain", lambda llm, prompt: _FakeQAChain()
-    )
+    monkeypatch.setattr(rag, "create_stuff_documents_chain", lambda llm, prompt: _FakeQAChain())
     monkeypatch.setattr(rag, "create_retrieval_chain", lambda retriever, chain: chain)
 
     assert rag.is_ready() is False

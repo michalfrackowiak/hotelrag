@@ -8,7 +8,7 @@ to their LangChain metadata.
 
 import tomllib
 from collections.abc import Iterable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -81,6 +81,6 @@ def build_provenance(
         metric_names=list(metric_names),
         dimensions=list(dimensions),
         period=period,
-        generated_at=datetime.now(timezone.utc),
+        generated_at=datetime.now(UTC),
         app_version=app_version(),
     )

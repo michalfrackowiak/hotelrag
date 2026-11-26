@@ -28,15 +28,14 @@ import threading
 from collections import OrderedDict
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from uuid import uuid4
 
+import abuse
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
-
-import abuse
 
 router = APIRouter()
 
@@ -49,13 +48,11 @@ MAX_RECORDS = 1000
 REDACTED_EMAIL = "[redacted-email]"
 REDACTED_PHONE = "[redacted-phone]"
 
-_EVAL_SET_PATH = (
-    Path(__file__).resolve().parent.parent / "evals" / "v1" / "eval_set.jsonl"
-)
+_EVAL_SET_PATH = Path(__file__).resolve().parent.parent / "evals" / "v1" / "eval_set.jsonl"
 _INVALID_EVAL_DETAIL = "Invalid evaluation case id"
 _NOT_FOUND_DETAIL = "Feedback not found"
 
-_ERROR_RESPONSES = {
+_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
     400: {"description": "Invalid feedback request"},
     404: {"description": "Feedback not found"},
     422: {"description": "Validation error"},
@@ -96,9 +93,7 @@ class FeedbackCreate(BaseModel):
             return stripped
         return value
 
-    @field_validator(
-        "comment", "eval_case_id", "app_version", "dataset_version", mode="before"
-    )
+    @field_validator("comment", "eval_case_id", "app_version", "dataset_version", mode="before")
     @classmethod
     def blank_is_absent(cls, value: object) -> object:
         """Treat a blank optional string as if it were omitted."""
@@ -170,7 +165,7 @@ def hash_session_id(session_id: str | None, salt: str | None = None) -> str:
     """Return a salted SHA-256 digest of a normalized session/audit id."""
     key = _SESSION_SALT if salt is None else salt
     normalized = (session_id or "").strip()
-    return hashlib.sha256(f"{key}\0{normalized}".encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{key}\0{normalized}".encode()).hexdigest()
 
 
 def _redact_phone(match: re.Match[str]) -> str:
@@ -251,7 +246,7 @@ class FeedbackNotFoundError(LookupError):
 
 def _utcnow() -> datetime:
     """Return the current UTC time; kept separate so tests can control clocks."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 @dataclass
@@ -290,9 +285,7 @@ class FeedbackStore:
         self._records: OrderedDict[str, _FeedbackEntry] = OrderedDict()
         self._lock = threading.RLock()
 
-    def submit(
-        self, payload: FeedbackCreate, audit_id: str | None = None
-    ) -> dict[str, object]:
+    def submit(self, payload: FeedbackCreate, audit_id: str | None = None) -> dict[str, object]:
         """Store redacted feedback and return its privacy-safe snapshot."""
         # Validation happens before any mutation so a bad eval id stores nothing.
         eval_case_id = validate_eval_case_id(payload.eval_case_id)
@@ -346,9 +339,7 @@ class FeedbackStore:
             del self._records[key]
             return True
 
-    def redact(
-        self, feedback_id: str, audit_id: str | None = None
-    ) -> dict[str, object] | None:
+    def redact(self, feedback_id: str, audit_id: str | None = None) -> dict[str, object] | None:
         """Withdraw a comment without deleting the linkage metadata."""
         key = (feedback_id or "").strip()
         audit_hash = hash_session_id(audit_id_from_header(audit_id))
@@ -437,9 +428,7 @@ async def redact_feedback(
         raise HTTPException(status_code=404, detail=_NOT_FOUND_DETAIL)
     # Redaction withdraws a comment; audited as an update. The comment text is
     # never passed to the audit helper.
-    abuse.audit_action(
-        "update", target_id=feedback_id, caller=audit_id_from_header(user_id)
-    )
+    abuse.audit_action("update", target_id=feedback_id, caller=audit_id_from_header(user_id))
     return snapshot
 
 
@@ -457,7 +446,5 @@ async def delete_feedback(
         deleted = feedback_store.delete(feedback_id, audit_id_from_header(user_id))
     if not deleted:
         raise HTTPException(status_code=404, detail=_NOT_FOUND_DETAIL)
-    abuse.audit_action(
-        "delete", target_id=feedback_id, caller=audit_id_from_header(user_id)
-    )
+    abuse.audit_action("delete", target_id=feedback_id, caller=audit_id_from_header(user_id))
     return {"deleted": True}

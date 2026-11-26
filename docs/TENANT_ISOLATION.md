@@ -63,8 +63,11 @@ tenant = resolve_tenant(headers)  # headers: e.g. request.headers
 
 ```python
 from tenancy import (
-    TenantContext, assert_same_tenant, resolve_tenant,
-    scope_cache_key, scope_filters,
+    TenantContext,
+    assert_same_tenant,
+    resolve_tenant,
+    scope_cache_key,
+    scope_filters,
 )
 
 tenant = resolve_tenant(request.headers)
@@ -75,7 +78,7 @@ if not result.complete:
     # single-tenant compatibility mode only; in a multi-tenant deployment
     # raise a 403/503 instead. Never proceed with an unscoped filter set.
     filters = result.filters
-assert_same_tenant(view.tenant_id, tenant)          # object access
+assert_same_tenant(view.tenant_id, tenant)  # object access
 key = scope_cache_key(cache.build_key(filters), tenant)
 ```
 

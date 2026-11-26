@@ -91,9 +91,7 @@ def prepare_bookings(df: pd.DataFrame) -> pd.DataFrame:
 
 def _empty_frame(dtypes: dict[str, str]) -> pd.DataFrame:
     """Build an empty DataFrame with stable, documented column dtypes."""
-    return pd.DataFrame(
-        {name: pd.Series(dtype=dtype) for name, dtype in dtypes.items()}
-    )
+    return pd.DataFrame({name: pd.Series(dtype=dtype) for name, dtype in dtypes.items()})
 
 
 _PERIOD_DTYPES = {
@@ -109,7 +107,7 @@ def _with_period_date(frame: pd.DataFrame) -> pd.DataFrame:
     months = result["arrival_date_month"].map(month_number)
     years = pd.to_numeric(result["arrival_date_year"], errors="coerce").fillna(0).astype(int)
     result["date"] = pd.to_datetime(
-        [f"{year:04d}-{month:02d}-01" for year, month in zip(years, months)],
+        [f"{year:04d}-{month:02d}-01" for year, month in zip(years, months, strict=False)],
         format="%Y-%m-%d",
         errors="coerce",
     )
@@ -130,9 +128,7 @@ def revenue_by_period(df: pd.DataFrame) -> pd.DataFrame:
         return _empty_frame({**_PERIOD_DTYPES, "total_revenue": "float64"})
 
     grouped = (
-        bookings.groupby(["arrival_date_year", "arrival_date_month"], as_index=False)[
-            "revenue"
-        ]
+        bookings.groupby(["arrival_date_year", "arrival_date_month"], as_index=False)["revenue"]
         .sum()
         .rename(columns={"revenue": "total_revenue"})
     )
@@ -157,16 +153,12 @@ def cancellation_rate_by_period(df: pd.DataFrame) -> pd.DataFrame:
             }
         )
 
-    grouped = bookings.groupby(
-        ["arrival_date_year", "arrival_date_month"], as_index=False
-    ).agg(
+    grouped = bookings.groupby(["arrival_date_year", "arrival_date_month"], as_index=False).agg(
         total_bookings=("is_canceled", "count"),
         cancellations=("is_canceled", "sum"),
     )
     safe_total = grouped["total_bookings"].where(grouped["total_bookings"] != 0)
-    grouped["cancellation_rate"] = (
-        grouped["cancellations"] / safe_total * 100
-    ).fillna(0.0)
+    grouped["cancellation_rate"] = (grouped["cancellations"] / safe_total * 100).fillna(0.0)
     dated = _with_period_date(grouped)
     return dated[
         [
@@ -233,9 +225,7 @@ def stay_by_hotel(df: pd.DataFrame) -> pd.DataFrame:
     if bookings.empty or "hotel" not in bookings.columns:
         return _empty_frame(columns)
     return (
-        bookings.groupby("hotel")[
-            ["stays_in_week_nights", "stays_in_weekend_nights", "total_stay"]
-        ]
+        bookings.groupby("hotel")[["stays_in_week_nights", "stays_in_weekend_nights", "total_stay"]]
         .mean()
         .reset_index()
     )
@@ -248,9 +238,7 @@ def lead_time_by_period(df: pd.DataFrame) -> pd.DataFrame:
         return _empty_frame({**_PERIOD_DTYPES, "avg_lead_time": "float64"})
 
     grouped = (
-        bookings.groupby(["arrival_date_year", "arrival_date_month"], as_index=False)[
-            "lead_time"
-        ]
+        bookings.groupby(["arrival_date_year", "arrival_date_month"], as_index=False)["lead_time"]
         .mean()
         .rename(columns={"lead_time": "avg_lead_time"})
     )
@@ -355,8 +343,7 @@ def kpi_summary(df: pd.DataFrame) -> dict[str, float | int | None]:
     The caller's DataFrame is never modified.
     """
     has_stay_columns = (
-        "stays_in_week_nights" in df.columns
-        or "stays_in_weekend_nights" in df.columns
+        "stays_in_week_nights" in df.columns or "stays_in_weekend_nights" in df.columns
     )
     bookings = prepare_bookings(df)
     count = int(len(bookings))
@@ -364,22 +351,14 @@ def kpi_summary(df: pd.DataFrame) -> dict[str, float | int | None]:
     total_revenue = float(bookings["revenue"].sum()) if count else 0.0
 
     adr_values = _optional_numeric(bookings, "adr")
-    adr = (
-        float(adr_values.mean())
-        if adr_values is not None and adr_values.notna().any()
-        else None
-    )
+    adr = float(adr_values.mean()) if adr_values is not None and adr_values.notna().any() else None
 
     lead_values = _optional_numeric(bookings, "lead_time")
     avg_lead_time = (
-        float(lead_values.mean())
-        if lead_values is not None and lead_values.notna().any()
-        else None
+        float(lead_values.mean()) if lead_values is not None and lead_values.notna().any() else None
     )
 
-    avg_stay = (
-        float(bookings["total_stay"].mean()) if count and has_stay_columns else None
-    )
+    avg_stay = float(bookings["total_stay"].mean()) if count and has_stay_columns else None
 
     canceled = _optional_numeric(bookings, "is_canceled")
     if canceled is None or count == 0:

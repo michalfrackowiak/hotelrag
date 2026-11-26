@@ -21,9 +21,9 @@ import secrets
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Callable
+from datetime import UTC, datetime
 
 from config import settings
 
@@ -87,15 +87,19 @@ def caller_identity(user_id: str | None, client_host: str | None) -> str:
     ``client_host`` comes from the TCP peer, not from a request header. The
     result is an in-process correlation key only — see the module docstring.
     """
-    name = (user_id if isinstance(user_id, str) else "").strip()[:MAX_IDENTITY_LENGTH] or ANONYMOUS_CALLER
-    host = (client_host if isinstance(client_host, str) else "").strip()[:MAX_HOST_LENGTH] or UNKNOWN_HOST
+    name = (user_id if isinstance(user_id, str) else "").strip()[
+        :MAX_IDENTITY_LENGTH
+    ] or ANONYMOUS_CALLER
+    host = (client_host if isinstance(client_host, str) else "").strip()[
+        :MAX_HOST_LENGTH
+    ] or UNKNOWN_HOST
     return f"{name}|{host}"
 
 
 def hash_caller(identity: str | None) -> str:
     """Return a salted SHA-256 digest of a normalized caller identity."""
     normalized = (identity or "").strip()[:MAX_IDENTITY_LENGTH] or ANONYMOUS_CALLER
-    return hashlib.sha256(f"{_SALT}\0{normalized}".encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{_SALT}\0{normalized}".encode()).hexdigest()
 
 
 def set_request_id_provider(provider: Callable[[], str] | None) -> None:
@@ -104,9 +108,7 @@ def set_request_id_provider(provider: Callable[[], str] | None) -> None:
     _request_id_provider = provider
 
 
-def error_payload(
-    code: str, detail: str, request_id: str | None
-) -> dict[str, str | None]:
+def error_payload(code: str, detail: str, request_id: str | None) -> dict[str, str | None]:
     """Return the unified ErrorResponse shape without importing FastAPI."""
     return {"detail": detail, "code": code, "request_id": request_id or None}
 
@@ -213,9 +215,7 @@ class RateLimiter:
                 burst_hits += 1
                 oldest_in_burst = timestamp
             if burst_hits >= self.burst:
-                delay = self._retry_after(
-                    current - oldest_in_burst, self.burst_window_seconds
-                )
+                delay = self._retry_after(current - oldest_in_burst, self.burst_window_seconds)
                 return RateLimitDecision(False, delay)
 
             hits.append(current)
@@ -287,9 +287,7 @@ class TokenQuota:
         while len(self._usage) > self.max_keys:
             del self._usage[next(iter(self._usage))]
 
-    def check(
-        self, key: str, tokens: int, now: float | None = None
-    ) -> QuotaDecision:
+    def check(self, key: str, tokens: int, now: float | None = None) -> QuotaDecision:
         """Consume ``tokens`` for ``key`` if the daily quota allows it."""
         amount = max(0, int(tokens))
         current = self._clock() if now is None else float(now)
@@ -394,9 +392,7 @@ def audit_action(
         request_id = _request_id_provider()
     event = {
         "event": "audit",
-        "timestamp": datetime.now(timezone.utc)
-        .isoformat(timespec="milliseconds")
-        .replace("+00:00", "Z"),
+        "timestamp": datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
         "action": action,
         "caller_hash": hash_caller(caller),
         "request_id": _safe_request_id(request_id),

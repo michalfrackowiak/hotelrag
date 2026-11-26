@@ -217,12 +217,18 @@ def _forbidden() -> Exception:
 
 def _late_auth_modules() -> tuple[Any | None, Any | None]:
     """Return ``(settings, identity)`` when importable; never expose errors."""
+    settings: Any | None = None
     try:
-        from config import settings
+        from config import settings as config_settings
+
+        settings = config_settings
     except Exception:  # noqa: BLE001 - a broken config must fail closed silently
         settings = None
+    identity: Any | None = None
     try:
-        import identity
+        import identity as identity_module
+
+        identity = identity_module
     except Exception:  # noqa: BLE001 - never log an import/exception string
         identity = None
     return settings, identity
@@ -286,13 +292,11 @@ def current_principal() -> Callable[..., Awaitable[Principal]]:
             # X-User-Role value may select another role. A present but invalid
             # header denies instead of silently granting the viewer default.
             if x_user_role is None:
-                role = Role.VIEWER
+                role: Role | None = Role.VIEWER
             else:
                 # A present-but-blank/overlong header is invalid and denies;
                 # only an ABSENT header falls back to the viewer default.
-                role = _coerce_role(
-                    x_user_role if isinstance(x_user_role, str) else ""
-                )
+                role = _coerce_role(x_user_role if isinstance(x_user_role, str) else "")
             return Principal(
                 role=role,
                 caller_id=_normalize_caller(x_user_id) or ANONYMOUS_CALLER,

@@ -9,10 +9,10 @@ import json
 import logging
 import re
 
+import abuse
 import pytest
 from fastapi.testclient import TestClient
 
-import abuse
 import config
 import imports
 import main

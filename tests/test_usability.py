@@ -117,9 +117,7 @@ def test_missing_key_falls_back_to_the_key(monkeypatch, i18n) -> None:
 
 
 def test_formatting_and_safe_placeholder_fallback(i18n) -> None:
-    assert i18n.t("app.last_updated", timestamp="2026-01-01") == (
-        "Last updated: 2026-01-01"
-    )
+    assert i18n.t("app.last_updated", timestamp="2026-01-01") == ("Last updated: 2026-01-01")
     assert i18n.t("sources.heading", count=3) == "📚 Sources (3)"
     # Missing or unexpected placeholders return the template, never an exception.
     assert i18n.t("app.last_updated") == "Last updated: {timestamp}"
@@ -148,9 +146,7 @@ def test_every_translated_frontend_key_is_catalogued(i18n, main_tree) -> None:
 
 
 def test_title_uses_the_translated_heading(main_tree) -> None:
-    titles = [
-        node for node in _streamlit_calls(main_tree) if node.func.attr == "title"
-    ]
+    titles = [node for node in _streamlit_calls(main_tree) if node.func.attr == "title"]
 
     assert titles
     for call in titles:
@@ -233,8 +229,7 @@ def test_status_is_not_conveyed_by_colour_alone(main_tree, i18n) -> None:
         for node in main_tree.body
         if isinstance(node, ast.Assign)
         and any(
-            isinstance(target, ast.Name) and target.id == "_STATUS_ICONS"
-            for target in node.targets
+            isinstance(target, ast.Name) and target.id == "_STATUS_ICONS" for target in node.targets
         )
     ]
 

@@ -87,9 +87,7 @@ def _assert_error(response, status: int, code: str) -> dict:
 def test_csv_export_has_metadata_header_and_only_filtered_rows(
     client: TestClient, patch_rows
 ) -> None:
-    response = client.post(
-        "/export", json={"format": "csv", "filters": {"hotel": "City Hotel"}}
-    )
+    response = client.post("/export", json={"format": "csv", "filters": {"hotel": "City Hotel"}})
 
     assert response.status_code == 200, response.text
     assert response.headers["content-type"].startswith("text/csv")
@@ -118,18 +116,14 @@ def test_csv_export_has_metadata_header_and_only_filtered_rows(
     assert {row[0] for row in data} == {"City Hotel"}
 
 
-def test_csv_export_caps_rows_and_validates_max_rows(
-    client: TestClient, patch_rows
-) -> None:
+def test_csv_export_caps_rows_and_validates_max_rows(client: TestClient, patch_rows) -> None:
     bounded = client.post("/export", json={"format": "csv", "max_rows": 3})
     assert bounded.status_code == 200, bounded.text
     assert len(_csv_table(bounded.text)) - 1 == 3
     assert _comment_metadata(bounded.text)["row_limit"] == "3"
 
     for invalid in (0, -1, export.MAX_EXPORT_ROWS + 1, True):
-        response = client.post(
-            "/export", json={"format": "csv", "max_rows": invalid}
-        )
+        response = client.post("/export", json={"format": "csv", "max_rows": invalid})
         assert response.status_code == 422, response.text
 
 
@@ -146,9 +140,7 @@ def test_csv_export_handles_empty_result(client: TestClient, patch_rows) -> None
 # --- HTML --------------------------------------------------------------------
 
 
-def test_html_export_escapes_filter_and_data_values(
-    client: TestClient, patch_rows
-) -> None:
+def test_html_export_escapes_filter_and_data_values(client: TestClient, patch_rows) -> None:
     hostile = '"><script>alert(1)</script>'
     rows = pd.DataFrame(
         [
@@ -170,9 +162,7 @@ def test_html_export_escapes_filter_and_data_values(
     )
     patch_rows(rows)
 
-    response = client.post(
-        "/export", json={"format": "html", "filters": {"hotel": hostile}}
-    )
+    response = client.post("/export", json={"format": "html", "filters": {"hotel": hostile}})
 
     assert response.status_code == 200, response.text
     assert response.headers["content-type"].startswith("text/html")
@@ -201,9 +191,7 @@ def test_html_export_has_kpis_definitions_and_optional_static_chart_tables(
     assert "not available" in plain.text  # no supply data in the golden fixture
     assert "Chart data tables" not in plain.text
 
-    with_charts = client.post(
-        "/export", json={"format": "html", "include_charts": True}
-    )
+    with_charts = client.post("/export", json={"format": "html", "include_charts": True})
     assert with_charts.status_code == 200, with_charts.text
     assert "Chart data tables" in with_charts.text
     assert "Revenue by period" in with_charts.text
@@ -211,9 +199,7 @@ def test_html_export_has_kpis_definitions_and_optional_static_chart_tables(
     assert "<script" not in with_charts.text.lower()
 
 
-def test_html_export_reports_provenance_fields(
-    client: TestClient, patch_rows
-) -> None:
+def test_html_export_reports_provenance_fields(client: TestClient, patch_rows) -> None:
     response = client.post(
         "/export",
         json={"format": "html", "filters": {"country": "GBR"}},

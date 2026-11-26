@@ -33,10 +33,11 @@ import math
 import re
 import threading
 import time
+from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Mapping
+from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
 from config import settings
@@ -223,9 +224,7 @@ class _Series:
     total: float = 0.0
     minimum: float | None = None
     maximum: float | None = None
-    buckets: list[int] = field(
-        default_factory=lambda: [0] * (len(HISTOGRAM_BUCKETS_MS) + 1)
-    )
+    buckets: list[int] = field(default_factory=lambda: [0] * (len(HISTOGRAM_BUCKETS_MS) + 1))
 
 
 class MetricRegistry:
@@ -248,9 +247,7 @@ class MetricRegistry:
         except KeyError:
             raise ValueError(f"Unsupported metric name: {name!r}") from None
 
-    def _get_locked(
-        self, name: str, expected: str, labels: Mapping[str, Any]
-    ) -> _Series:
+    def _get_locked(self, name: str, expected: str, labels: Mapping[str, Any]) -> _Series:
         kind = self.metric_type(name)
         if kind != expected:
             raise ValueError(f"{name!r} is a {kind}, not a {expected}")
@@ -312,7 +309,7 @@ class MetricRegistry:
                         buckets = {
                             (f"{boundary:g}" if boundary != float("inf") else "+Inf"): count
                             for boundary, count in zip(
-                                (*HISTOGRAM_BUCKETS_MS, float("inf")), series.buckets
+                                (*HISTOGRAM_BUCKETS_MS, float("inf")), series.buckets, strict=False
                             )
                         }
                         entries.append(
@@ -499,7 +496,7 @@ class JsonLogFormatter(logging.Formatter):
         is_audit = record.name == "audit" or record.name.startswith("audit.")
         event = safe_label_value(getattr(record, "event", None), MAX_EVENT_LENGTH) or "log"
         payload: dict[str, Any] = {
-            "ts": datetime.fromtimestamp(record.created, timezone.utc)
+            "ts": datetime.fromtimestamp(record.created, UTC)
             .isoformat(timespec="milliseconds")
             .replace("+00:00", "Z"),
             "level": record.levelname,

@@ -49,9 +49,7 @@ def test_engine():
     engine = None
     try:
         url = make_url(raw_url)
-        connect_args = (
-            {"connect_timeout": 5} if url.get_backend_name() == "postgresql" else {}
-        )
+        connect_args = {"connect_timeout": 5} if url.get_backend_name() == "postgresql" else {}
         engine = create_engine(url, connect_args=connect_args)
         # Fail fast (and skip) instead of letting every query hang later.
         with engine.connect():

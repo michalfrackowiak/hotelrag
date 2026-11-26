@@ -95,6 +95,7 @@ snapshot. The exact hook for `tests/conftest.py` (owned by the parent) is:
 ```python
 import cache  # backend/ is on sys.path
 
+
 @pytest.fixture(autouse=True)
 def clear_analytics_cache():
     cache.configure()  # fresh bounded instance with clean counters

@@ -5,7 +5,7 @@ Session semantics are checked directly through ``SessionStore`` and through
 """
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -139,7 +139,7 @@ def test_history_is_bounded_and_trims_oldest_messages() -> None:
 def test_expired_session_is_deleted_and_can_be_recreated(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    clock = {"now": datetime(2026, 1, 1, tzinfo=timezone.utc)}
+    clock = {"now": datetime(2026, 1, 1, tzinfo=UTC)}
     monkeypatch.setattr(sessions, "_utcnow", lambda: clock["now"])
     store = sessions.SessionStore(max_messages=10, ttl_minutes=1)
     store.add_message("chat", "user", "old question")
@@ -205,7 +205,7 @@ def test_cleanup_removes_only_expired_sessions(
     client: TestClient, store: sessions.SessionStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store.add_message("stale", "user", "old")
-    future = datetime.now(timezone.utc) + timedelta(minutes=61)
+    future = datetime.now(UTC) + timedelta(minutes=61)
     monkeypatch.setattr(sessions, "_utcnow", lambda: future)
     store.add_message("fresh", "user", "recent")
 
@@ -218,9 +218,7 @@ def test_cleanup_removes_only_expired_sessions(
 
 
 @pytest.mark.parametrize("session_id", ["   \t", "x" * 129])
-def test_invalid_session_id_returns_unified_422(
-    client: TestClient, session_id: str
-) -> None:
+def test_invalid_session_id_returns_unified_422(client: TestClient, session_id: str) -> None:
     response = client.post(
         f"{_API}/ask", json={"question": "What was July revenue?", "session_id": session_id}
     )

@@ -198,8 +198,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.truncate:
         logger.warning(
-            "TRUNCATE requested: all existing rows in hotel_bookings will be deleted "
-            "before import."
+            "TRUNCATE requested: all existing rows in hotel_bookings will be deleted before import."
         )
 
     if rows_to_insert == 0:

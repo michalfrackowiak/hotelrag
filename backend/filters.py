@@ -36,9 +36,7 @@ def _arrival_keys(df: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
     return valid, keys
 
 
-def apply_filters(
-    df: pd.DataFrame, filters: AnalyticsFilters | None = None
-) -> pd.DataFrame:
+def apply_filters(df: pd.DataFrame, filters: AnalyticsFilters | None = None) -> pd.DataFrame:
     """Return a filtered copy of ``df`` without mutating the caller's frame.
 
     Exact-match filters (hotel, country, market segment, dataset version),
@@ -60,15 +58,9 @@ def apply_filters(
         result = result[result["hotel"] == filters.hotel]
     if filters.country is not None and "country" in result.columns:
         result = result[result["country"] == filters.country]
-    if (
-        filters.market_segment is not None
-        and "market_segment" in result.columns
-    ):
+    if filters.market_segment is not None and "market_segment" in result.columns:
         result = result[result["market_segment"] == filters.market_segment]
-    if (
-        filters.dataset_version is not None
-        and "dataset_version" in result.columns
-    ):
+    if filters.dataset_version is not None and "dataset_version" in result.columns:
         result = result[result["dataset_version"] == filters.dataset_version]
     if filters.arrival_date_year is not None and "arrival_date_year" in result.columns:
         years = pd.to_numeric(result["arrival_date_year"], errors="coerce")
@@ -88,10 +80,7 @@ def apply_filters(
             mask &= months <= filters.month_to
         result = result[mask]
 
-    date_active = (
-        filters.arrival_date_from is not None
-        or filters.arrival_date_to is not None
-    )
+    date_active = filters.arrival_date_from is not None or filters.arrival_date_to is not None
     if (
         date_active
         and "arrival_date_year" in result.columns

@@ -128,7 +128,7 @@ _FORBIDDEN_WORD = re.compile(r"\badmin\b", re.IGNORECASE)
 
 def test_docs_contain_no_credential_literals() -> None:
     problems: list[str] = []
-    for name, path in _DOCS.items():
+    for name, _path in _DOCS.items():
         text = _text(name)
         for pattern in _FORBIDDEN_PATTERNS:
             match = pattern.search(text)

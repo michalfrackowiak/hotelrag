@@ -7,9 +7,8 @@ supplied by an injected clock so backoff windows are deterministic.
 import json
 import threading
 
-import pytest
-
 import jobs
+import pytest
 
 
 class FakeClock:
@@ -68,9 +67,7 @@ def test_claim_and_succeed_respect_due_time_and_bound_results() -> None:
     clock = FakeClock()
     queue = jobs.JobQueue(clock=clock)
 
-    future = queue.enqueue(
-        "report", {"format": "html"}, "report-future", run_after=clock.now + 10
-    )
+    future = queue.enqueue("report", {"format": "html"}, "report-future", run_after=clock.now + 10)
     due = queue.enqueue("report", {"format": "csv"}, "report-due")
 
     claimed = queue.claim(now=clock.now)

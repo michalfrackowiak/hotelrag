@@ -109,9 +109,7 @@ def test_documented_revenue_formula_matches_golden(
     prepared = metrics.prepare_bookings(golden_df)
     assert prepared["revenue"].tolist() == pytest.approx(golden_df["revenue"].tolist())
     without_stored = metrics.prepare_bookings(golden_df.drop(columns=["revenue"]))["revenue"]
-    assert without_stored[with_adr.index].tolist() == pytest.approx(
-        with_adr["revenue"].tolist()
-    )
+    assert without_stored[with_adr.index].tolist() == pytest.approx(with_adr["revenue"].tolist())
     assert without_stored[golden_df["adr"].isna()].eq(0.0).all()
 
     totals = metrics.revenue_by_period(golden_df)["total_revenue"].tolist()
@@ -131,9 +129,7 @@ def test_documented_cancellation_denominator_matches_golden(
 
     result = metrics.cancellation_rate_by_period(golden_df)
     expected = golden_expected["cancellation_by_period"]
-    assert result["total_bookings"].tolist() == [
-        period["total_bookings"] for period in expected
-    ]
+    assert result["total_bookings"].tolist() == [period["total_bookings"] for period in expected]
     assert result["cancellations"].tolist() == [period["cancellations"] for period in expected]
     assert result["cancellation_rate"].tolist() == pytest.approx(
         [period["cancellations"] / period["total_bookings"] * 100 for period in expected]

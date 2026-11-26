@@ -74,12 +74,8 @@ def safe_claims(claims: object) -> dict[str, Any]:
             result[key] = value
         elif isinstance(value, str) and len(value) <= MAX_CLAIM_VALUE_LENGTH:
             result[key] = value
-        elif (
-            isinstance(value, list)
-            and all(
-                isinstance(item, str) and len(item) <= MAX_CLAIM_VALUE_LENGTH
-                for item in value
-            )
+        elif isinstance(value, list) and all(
+            isinstance(item, str) and len(item) <= MAX_CLAIM_VALUE_LENGTH for item in value
         ):
             result[key] = list(value)
     return result
@@ -128,9 +124,7 @@ def identity_from_claims(claims: dict[str, Any]) -> IdentityContext:
         raw_roles = [raw_roles]
     roles: tuple[str, ...] = ()
     if isinstance(raw_roles, list):
-        roles = tuple(
-            role.strip() for role in raw_roles if isinstance(role, str) and role.strip()
-        )
+        roles = tuple(role.strip() for role in raw_roles if isinstance(role, str) and role.strip())
     token_id = claims.get("jti")
     return IdentityContext(
         subject=subject.strip()[:MAX_CLAIM_VALUE_LENGTH],

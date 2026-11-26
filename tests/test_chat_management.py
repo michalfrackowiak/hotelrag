@@ -8,7 +8,7 @@ No PostgreSQL, Ollama, Streamlit or custom pytest markers are needed.
 
 import json
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -33,9 +33,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> sessions.SessionStore:
 
 
 @pytest.fixture
-def client(
-    store: sessions.SessionStore, monkeypatch: pytest.MonkeyPatch
-) -> TestClient:
+def client(store: sessions.SessionStore, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     """Serve the sessions router with the main app's unified error shape."""
     monkeypatch.setattr(sessions, "session_store", store)
     app = FastAPI()
@@ -182,7 +180,7 @@ def test_list_delete_and_clear_are_owner_scoped(store: sessions.SessionStore) ->
 def test_expired_conversations_are_hidden(
     store: sessions.SessionStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    clock = {"now": datetime(2026, 1, 1, tzinfo=timezone.utc)}
+    clock = {"now": datetime(2026, 1, 1, tzinfo=UTC)}
     monkeypatch.setattr(sessions, "_utcnow", lambda: clock["now"])
     store.add_message("old", "user", "question", owner="alice")
     assert store.list_sessions("alice")
@@ -208,9 +206,7 @@ def test_persistence_round_trip_and_delete(tmp_path) -> None:
     first.add_message("one", "ai", "answer", owner="alice")
     first.rename("one", "July revenue", owner="alice")
 
-    restored = sessions.SessionStore(
-        max_messages=10, ttl_minutes=60, persistence=persistence
-    )
+    restored = sessions.SessionStore(max_messages=10, ttl_minutes=60, persistence=persistence)
     assert [item.id for item in restored.list_sessions("alice")] == ["one"]
     assert _by_id(restored.list_sessions("alice"), "one").title == "July revenue"
     assert restored.get_history("one", owner="alice") == [
@@ -220,9 +216,7 @@ def test_persistence_round_trip_and_delete(tmp_path) -> None:
     assert restored.list_sessions("bob") == []
 
     restored.delete("one", "alice")
-    again = sessions.SessionStore(
-        max_messages=10, ttl_minutes=60, persistence=persistence
-    )
+    again = sessions.SessionStore(max_messages=10, ttl_minutes=60, persistence=persistence)
     assert again.list_sessions("alice") == []
 
 
@@ -240,9 +234,7 @@ def test_corrupt_persistence_file_recovers(tmp_path) -> None:
     assert "X-User-ID" not in path.read_text(encoding="utf-8")
 
 
-def test_env_var_opts_in_persistence(
-    tmp_path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_env_var_opts_in_persistence(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "from-env.json"
     monkeypatch.setenv(sessions.PERSISTENCE_ENV_VAR, str(path))
     store = sessions.SessionStore(max_messages=10, ttl_minutes=60)
@@ -269,38 +261,31 @@ def test_api_create_list_rename_delete_and_clear(client: TestClient) -> None:
 
     listed = client.get(f"{_API}/conversations", headers=_auth("alice"))
     assert [item["id"] for item in listed.json()["sessions"]] == [session_id]
-    assert client.get(f"{_API}/conversations", headers=_auth("bob")).json() == {
-        "sessions": []
-    }
+    assert client.get(f"{_API}/conversations", headers=_auth("bob")).json() == {"sessions": []}
     anonymous = client.post(f"{_API}/conversations")
     assert anonymous.json()["owner"] == "anonymous"
 
     renamed = client.patch(
-        f"{_API}/conversations/{session_id}", headers=_auth("alice"),
+        f"{_API}/conversations/{session_id}",
+        headers=_auth("alice"),
         json={"title": " July revenue "},
     )
     assert renamed.status_code == 200, renamed.text
     assert renamed.json()["title"] == "July revenue"
 
-    deleted = client.delete(
-        f"{_API}/conversations/{session_id}", headers=_auth("alice")
-    )
+    deleted = client.delete(f"{_API}/conversations/{session_id}", headers=_auth("alice"))
     assert deleted.json()["deleted"] is True
-    assert client.get(f"{_API}/conversations", headers=_auth("alice")).json()[
-        "sessions"
-    ] == []
-    assert [
-        item["id"] for item in client.get(f"{_API}/conversations").json()["sessions"]
-    ] == [anonymous.json()["id"]]
+    assert client.get(f"{_API}/conversations", headers=_auth("alice")).json()["sessions"] == []
+    assert [item["id"] for item in client.get(f"{_API}/conversations").json()["sessions"]] == [
+        anonymous.json()["id"]
+    ]
 
     for _ in range(2):
         client.post(f"{_API}/conversations", headers=_auth("alice"))
     client.post(f"{_API}/conversations", headers=_auth("bob"))
     cleared = client.delete(f"{_API}/conversations", headers=_auth("alice"))
     assert cleared.json()["removed"] == 2
-    assert len(client.get(f"{_API}/conversations", headers=_auth("bob")).json()[
-        "sessions"
-    ]) == 1
+    assert len(client.get(f"{_API}/conversations", headers=_auth("bob")).json()["sessions"]) == 1
 
 
 def test_api_ownership_and_validation_errors(client: TestClient) -> None:
@@ -308,35 +293,33 @@ def test_api_ownership_and_validation_errors(client: TestClient) -> None:
     session_id = created.json()["id"]
 
     hijack = client.patch(
-        f"{_API}/conversations/{session_id}", headers=_auth("bob"),
+        f"{_API}/conversations/{session_id}",
+        headers=_auth("bob"),
         json={"title": "Hijacked"},
     )
     assert _assert_error(hijack, 403, "forbidden")["detail"] == (
         "Only the owner can modify this conversation"
     )
-    foreign_delete = client.delete(
-        f"{_API}/conversations/{session_id}", headers=_auth("bob")
-    )
+    foreign_delete = client.delete(f"{_API}/conversations/{session_id}", headers=_auth("bob"))
     assert _assert_error(foreign_delete, 403, "forbidden")
-    assert client.get(f"{_API}/conversations", headers=_auth("alice")).json()[
-        "sessions"
-    ][0]["id"] == session_id
+    assert (
+        client.get(f"{_API}/conversations", headers=_auth("alice")).json()["sessions"][0]["id"]
+        == session_id
+    )
 
-    missing = client.delete(
-        f"{_API}/conversations/does-not-exist", headers=_auth("alice")
-    )
-    assert _assert_error(missing, 404, "not_found")["detail"] == (
-        "Conversation not found"
-    )
+    missing = client.delete(f"{_API}/conversations/does-not-exist", headers=_auth("alice"))
+    assert _assert_error(missing, 404, "not_found")["detail"] == ("Conversation not found")
 
     blank = client.patch(
-        f"{_API}/conversations/{session_id}", headers=_auth("alice"),
+        f"{_API}/conversations/{session_id}",
+        headers=_auth("alice"),
         json={"title": "   "},
     )
     assert _assert_error(blank, 422, "validation_error")
 
     overlong = client.patch(
-        f"{_API}/conversations/{session_id}", headers=_auth("alice"),
+        f"{_API}/conversations/{session_id}",
+        headers=_auth("alice"),
         json={"title": "x" * 81},
     )
     assert _assert_error(overlong, 422, "validation_error")

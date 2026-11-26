@@ -9,7 +9,8 @@ Ollama, network, or custom pytest markers are involved.
 import re
 
 import pytest
-from fastapi import FastAPI, HTTPException as FastAPIHTTPException
+from fastapi import FastAPI
+from fastapi import HTTPException as FastAPIHTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 from starlette.exceptions import HTTPException as StarletteHTTPException
