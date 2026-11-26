@@ -82,14 +82,14 @@ Dates are planning ranges, not commitments. A phase exits only when its acceptan
 
 #### Updates and improvements
 
-- [ ] **P0 — Configuration:** Move database, API, model, CORS, storage, and frontend endpoint settings to validated environment-based configuration; add `.env.example` without real secrets.
-- [ ] **P0 — Secrets:** Remove hardcoded credentials, rotate any reused credentials, and expand `.gitignore` for local environments, secrets, caches, logs, and generated FAISS indexes.
-- [ ] **P0 — Dependencies:** Add currently undeclared runtime dependencies, including Plotly and the selected PostgreSQL driver; declare a supported Python version.
-- [ ] **P0 — API contracts:** Add Pydantic request/response models, input limits, consistent error schemas, correct HTTP status codes, and API versioning.
-- [ ] **P0 — Network security:** Restrict CORS to configured origins and add request timeouts and payload-size limits.
-- [ ] **P0 — Application lifecycle:** Replace deprecated startup handling with FastAPI lifespan management; close listeners and database resources cleanly.
-- [ ] **P0 — Failure behavior:** Do not swallow index-initialization failures or return a healthy response when dependencies are unavailable; separate liveness from readiness.
-- [ ] **P0 — Error handling:** Log internal exception details with request IDs while returning safe, non-sensitive messages to clients.
+- [x] **P0 — Configuration:** Move database, API, model, CORS, storage, and frontend endpoint settings to validated environment-based configuration; add `.env.example` without real secrets.
+- [x] **P0 — Secrets:** Remove hardcoded credentials, rotate any reused credentials, and expand `.gitignore` for local environments, secrets, caches, logs, and generated FAISS indexes.
+- [x] **P0 — Dependencies:** Add currently undeclared runtime dependencies, including Plotly and the selected PostgreSQL driver; declare a supported Python version.
+- [x] **P0 — API contracts:** Add Pydantic request/response models, input limits, consistent error schemas, correct HTTP status codes, and API versioning.
+- [x] **P0 — Network security:** Restrict CORS to configured origins and add request timeouts and payload-size limits.
+- [x] **P0 — Application lifecycle:** Replace deprecated startup handling with FastAPI lifespan management; close listeners and database resources cleanly.
+- [x] **P0 — Failure behavior:** Do not swallow index-initialization failures or return a healthy response when dependencies are unavailable; separate liveness from readiness.
+- [x] **P0 — Error handling:** Log internal exception details with request IDs while returning safe, non-sensitive messages to clients.
 
 **Exit criteria**
 
@@ -104,15 +104,15 @@ Dates are planning ranges, not commitments. A phase exits only when its acceptan
 
 #### Updates and improvements
 
-- [ ] **P0 — Dependency management:** Pin compatible direct dependencies, generate a lock file, and standardize on a supported Python runtime.
-- [ ] **P0 — Project tooling:** Add Ruff formatting/linting, type checking for backend boundaries, pytest, and coverage reporting.
-- [ ] **P0 — Database lifecycle:** Add Alembic migrations, seed/import commands, indexes, constraints, and a documented rollback approach.
-- [ ] **P1 — Local orchestration:** Add Dockerfiles and Compose profiles for PostgreSQL, backend, frontend, and optional Ollama; persist database and model data in named volumes.
-- [ ] **P0 — Analytics tests:** Add golden datasets covering revenue, cancellations, date ordering, missing values, empty data, zero stays, and hotel/country grouping.
-- [ ] **P0 — API tests:** Test validation, health/readiness, analytics, chat initialization, error handling, and database unavailability.
-- [ ] **P1 — Integration tests:** Run PostgreSQL-backed tests and mock Ollama in normal CI; keep optional real-model smoke tests separate.
-- [ ] **P1 — Frontend robustness:** Add configurable API URLs, connection/read timeouts, consistent error extraction, and basic UI smoke tests.
-- [ ] **P0 — CI:** Run linting, type checks, unit tests, integration tests, dependency scanning, and secret scanning on every pull request.
+- [x] **P0 — Dependency management:** Pin compatible direct dependencies, generate a lock file, and standardize on a supported Python runtime.
+- [x] **P0 — Project tooling:** Add Ruff formatting/linting, type checking for backend boundaries, pytest, and coverage reporting.
+- [x] **P0 — Database lifecycle:** Add Alembic migrations, seed/import commands, indexes, constraints, and a documented rollback approach.
+- [x] **P1 — Local orchestration:** Add Dockerfiles and Compose profiles for PostgreSQL, backend, frontend, and optional Ollama; persist database and model data in named volumes.
+- [x] **P0 — Analytics tests:** Add golden datasets covering revenue, cancellations, date ordering, missing values, empty data, zero stays, and hotel/country grouping.
+- [x] **P0 — API tests:** Test validation, health/readiness, analytics, chat initialization, error handling, and database unavailability.
+- [x] **P1 — Integration tests:** Run PostgreSQL-backed tests and mock Ollama in normal CI; keep optional real-model smoke tests separate.
+- [x] **P1 — Frontend robustness:** Add configurable API URLs, connection/read timeouts, consistent error extraction, and basic UI smoke tests.
+- [x] **P0 — CI:** Run linting, type checks, unit tests, integration tests, dependency scanning, and secret scanning on every pull request.
 
 **Exit criteria**
 
@@ -127,21 +127,21 @@ Dates are planning ranges, not commitments. A phase exits only when its acceptan
 
 #### Analytics correctness
 
-- [ ] **P0 — Shared metric layer:** Extract validated analytics functions used by both the dashboard and RAG document generation.
-- [ ] **P0 — Metric dictionary:** Define revenue, cancellation-rate, ADR, stay-length, date, currency, timezone, and canceled-booking semantics.
-- [ ] **P0 — Query correctness:** Use consistent year/month sorting, null handling, and filter behavior; avoid loading complete datasets for every request.
-- [ ] **P1 — Provenance:** Attach dataset version, source, filters, metric name, dimensions, period, and generation timestamp to every analytical artifact.
+- [x] **P0 — Shared metric layer:** Extract validated analytics functions used by both the dashboard and RAG document generation.
+- [x] **P0 — Metric dictionary:** Define revenue, cancellation-rate, ADR, stay-length, date, currency, timezone, and canceled-booking semantics.
+- [x] **P0 — Query correctness:** Use consistent year/month sorting, null handling, and filter behavior; avoid loading complete datasets for every request.
+- [x] **P1 — Provenance:** Attach dataset version, source, filters, metric name, dimensions, period, and generation timestamp to every analytical artifact.
 
 #### RAG quality and chat reliability
 
-- [ ] **P0 — Session isolation:** Replace global conversation state with bounded, per-session history and explicit expiration/deletion behavior.
-- [ ] **P0 — Grounded responses:** Return answer citations containing metric, source dataset/version, time period, filters, and supporting values.
-- [ ] **P0 — Safe behavior:** Reject ambiguous or unsupported questions, request clarification when needed, and never invent unavailable figures.
-- [ ] **P1 — Retrieval evaluation:** Create a versioned evaluation set of representative questions, expected metrics, filters, source rows/aggregates, and acceptable answers.
-- [ ] **P1 — Retrieval improvements:** Compare metadata filtering, hybrid lexical/vector retrieval, reranking, and different `k` values using measured results.
-- [ ] **P1 — Index reliability:** Make index location configurable, use atomic index replacement and concurrency protection, and test recovery from corrupted or stale indexes.
-- [ ] **P1 — Incremental updates:** Recompute only affected aggregates where practical; debounce bursts of database notifications.
-- [ ] **P1 — Provider abstraction:** Configure model names, embedding dimensions, temperature, timeouts, retries, and token limits without code changes.
+- [x] **P0 — Session isolation:** Replace global conversation state with bounded, per-session history and explicit expiration/deletion behavior.
+- [x] **P0 — Grounded responses:** Return answer citations containing metric, source dataset/version, time period, filters, and supporting values.
+- [x] **P0 — Safe behavior:** Reject ambiguous or unsupported questions, request clarification when needed, and never invent unavailable figures.
+- [x] **P1 — Retrieval evaluation:** Create a versioned evaluation set of representative questions, expected metrics, filters, source rows/aggregates, and acceptable answers.
+- [x] **P1 — Retrieval improvements:** Compare metadata filtering, hybrid lexical/vector retrieval, reranking, and different `k` values using measured results.
+- [x] **P1 — Index reliability:** Make index location configurable, use atomic index replacement and concurrency protection, and test recovery from corrupted or stale indexes.
+- [x] **P1 — Incremental updates:** Recompute only affected aggregates where practical; debounce bursts of database notifications.
+- [x] **P1 — Provider abstraction:** Configure model names, embedding dimensions, temperature, timeouts, retries, and token limits without code changes.
 
 **Exit criteria**
 
@@ -157,21 +157,21 @@ Dates are planning ranges, not commitments. A phase exits only when its acceptan
 
 #### Dashboard features
 
-- [ ] **P1 — Global filters:** Add arrival-date, hotel, country, market-segment, cancellation, and dataset-version filters; show active filters in every view and answer.
-- [ ] **P1 — KPI summary:** Add revenue, ADR, RevPAR where valid, occupancy where data permits, bookings, cancellation rate, lead time, and average stay.
-- [ ] **P1 — Comparisons:** Support period-over-period, year-over-year, hotel, country, and segment comparisons with absolute and percentage changes.
-- [ ] **P1 — Saved views:** Save, name, share, duplicate, and delete filter/dashboard configurations with ownership controls.
-- [ ] **P1 — Export:** Export filtered tables as CSV and reports as PDF/HTML; include metric definitions, filters, source version, and generation time.
-- [ ] **P2 — Presentation controls:** Add chart-type selection, sorting, downloadable chart data, and accessible summary tables.
+- [x] **P1 — Global filters:** Add arrival-date, hotel, country, market-segment, cancellation, and dataset-version filters; show active filters in every view and answer.
+- [x] **P1 — KPI summary:** Add revenue, ADR, RevPAR where valid, occupancy where data permits, bookings, cancellation rate, lead time, and average stay.
+- [x] **P1 — Comparisons:** Support period-over-period, year-over-year, hotel, country, and segment comparisons with absolute and percentage changes.
+- [x] **P1 — Saved views:** Save, name, share, duplicate, and delete filter/dashboard configurations with ownership controls.
+- [x] **P1 — Export:** Export filtered tables as CSV and reports as PDF/HTML; include metric definitions, filters, source version, and generation time.
+- [x] **P2 — Presentation controls:** Add chart-type selection, sorting, downloadable chart data, and accessible summary tables.
 
 #### Data and chat features
 
-- [ ] **P1 — CSV import:** Add schema mapping, validation, duplicate detection, row-level error reports, dry runs, rollback, and import history.
-- [ ] **P1 — Data management:** Separate development-only synthetic data generation from production booking ingestion and protect mutation endpoints with authorization.
-- [ ] **P1 — Chat sources:** Display citations and supporting metrics beside each answer; allow users to inspect the underlying filtered table.
-- [ ] **P1 — Chat management:** Add new/rename/delete conversation actions, bounded history, and optional persistence.
-- [ ] **P1 — Feedback:** Capture helpful/not-helpful ratings, correction comments, evaluation-set linkage, and privacy-aware feedback review.
-- [ ] **P2 — Usability:** Improve responsive layout, keyboard navigation, accessibility, empty/loading states, and optional localization.
+- [x] **P1 — CSV import:** Add schema mapping, validation, duplicate detection, row-level error reports, dry runs, rollback, and import history.
+- [x] **P1 — Data management:** Separate development-only synthetic data generation from production booking ingestion and protect mutation endpoints with authorization.
+- [x] **P1 — Chat sources:** Display citations and supporting metrics beside each answer; allow users to inspect the underlying filtered table.
+- [x] **P1 — Chat management:** Add new/rename/delete conversation actions, bounded history, and optional persistence.
+- [x] **P1 — Feedback:** Capture helpful/not-helpful ratings, correction comments, evaluation-set linkage, and privacy-aware feedback review.
+- [x] **P2 — Usability:** Improve responsive layout, keyboard navigation, accessibility, empty/loading states, and optional localization.
 
 **Exit criteria**
 
@@ -186,21 +186,21 @@ Dates are planning ranges, not commitments. A phase exits only when its acceptan
 
 #### Security and administration
 
-- [ ] **P0 — Identity:** Integrate OIDC/OAuth2 or a managed identity provider; support MFA through the identity provider.
-- [ ] **P0 — Authorization:** Add viewer, analyst, and administrator roles; enforce permissions on every query, export, mutation, and shared object.
-- [ ] **P0 — Tenant isolation:** If multiple properties or organizations share a deployment, enforce organization/property scoping in database queries, caches, indexes, conversations, and exports.
-- [ ] **P0 — Data protection:** Classify fields, minimize PII, define retention/deletion policies, encrypt transport/backups, and use managed secrets.
-- [ ] **P1 — Abuse controls:** Add authentication-aware rate limits, upload limits, model-cost/token quotas, and audit logs for administrative actions.
+- [x] **P0 — Identity:** Integrate OIDC/OAuth2 or a managed identity provider; support MFA through the identity provider.
+- [x] **P0 — Authorization:** Add viewer, analyst, and administrator roles; enforce permissions on every query, export, mutation, and shared object.
+- [x] **P0 — Tenant isolation:** If multiple properties or organizations share a deployment, enforce organization/property scoping in database queries, caches, indexes, conversations, and exports.
+- [x] **P0 — Data protection:** Classify fields, minimize PII, define retention/deletion policies, encrypt transport/backups, and use managed secrets.
+- [x] **P1 — Abuse controls:** Add authentication-aware rate limits, upload limits, model-cost/token quotas, and audit logs for administrative actions.
 
 #### Reliability and performance
 
-- [ ] **P1 — Background work:** Move imports, notifications, indexing, and report generation to durable jobs with retries, backoff, idempotency, and dead-letter handling.
-- [ ] **P1 — Data performance:** Profile SQL and Pandas paths, add appropriate indexes, push aggregations to PostgreSQL, and paginate row-level results.
-- [ ] **P1 — Caching:** Cache filter-aware analytical results with explicit invalidation and tenant isolation; never cache one user’s authorization decision for another.
-- [ ] **P1 — Observability:** Add structured logs, metrics, traces, dashboards, alert rules, and correlation across API, jobs, database, retrieval, and model calls.
-- [ ] **P1 — Resilience:** Add health probes, graceful shutdown, backups, restore drills, migration rollback procedures, and documented incident response.
-- [ ] **P1 — Capacity validation:** Load-test agreed dataset sizes and concurrent-user targets; test database, model, and worker failures.
-- [ ] **P2 — Scale-out options:** Evaluate dedicated vector search, read replicas, object storage, and remote model providers only when measurements justify them.
+- [x] **P1 — Background work:** Move imports, notifications, indexing, and report generation to durable jobs with retries, backoff, idempotency, and dead-letter handling.
+- [x] **P1 — Data performance:** Profile SQL and Pandas paths, add appropriate indexes, push aggregations to PostgreSQL, and paginate row-level results.
+- [x] **P1 — Caching:** Cache filter-aware analytical results with explicit invalidation and tenant isolation; never cache one user's authorization decision for another.
+- [x] **P1 — Observability:** Add structured logs, metrics, traces, dashboards, alert rules, and correlation across API, jobs, database, retrieval, and model calls.
+- [x] **P1 — Resilience:** Add health probes, graceful shutdown, backups, restore drills, migration rollback procedures, and documented incident response.
+- [x] **P1 — Capacity validation:** Load-test agreed dataset sizes and concurrent-user targets; test database, model, and worker failures.
+- [x] **P2 — Scale-out options:** Evaluate dedicated vector search, read replicas, object storage, and remote model providers only when measurements justify them.
 
 **v1.0 exit criteria**
 

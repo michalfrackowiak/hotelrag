@@ -1,0 +1,107 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+# The application uses flat backend modules rather than an installable package.
+packages = []
+
+[project]
+name = "hotel-rag"
+version = "0.1.0"
+requires-python = ">=3.11,<3.12"
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.4",
+    "pytest-cov>=6.0.0",
+    "httpx>=0.28.1,<1",
+    "ruff>=0.9.0",
+    "mypy>=1.15.0",
+    "pip-tools>=7.4.1",
+]
+
+# ---------------------------------------------------------------------------
+# Ruff: repository-wide formatting and linting.
+# ---------------------------------------------------------------------------
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = [
+    "*.ipynb",
+    "__pycache__",
+    "Datasets",
+    "data_cleaning",
+    "faiss_index",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+# Line length is handled by the formatter; E501 would only duplicate/conflict
+# with it (and long strings/comments are intentionally left unwrapped).
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+# Backend modules are imported flat (e.g. `from analytics import router`) and
+# there is no backend/__init__.py, so the top-level module names -- not the
+# `backend` directory -- are the first-party imports to declare here.
+known-first-party = [
+    "main",
+    "analytics",
+    "rag",
+    "health",
+    "data_gen",
+    "config",
+    "schemas",
+    "metrics",
+    "metric_definitions",
+    "filters",
+    "provenance",
+    "repository",
+    "sessions",
+    "safety",
+    "comparisons",
+    "views",
+    "imports",
+    "export",
+    "feedback",
+]
+
+# ---------------------------------------------------------------------------
+# mypy: type checks are scoped to backend boundaries only. Generated data,
+# notebooks, and other non-source trees are excluded; strict mode is deferred.
+# ---------------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.11"
+files = ["backend"]
+ignore_missing_imports = true  # third-party packages do not ship type stubs
+check_untyped_defs = true
+exclude = [
+    '(^|/)(Datasets|data_cleaning|faiss_index)/',
+    '\.ipynb$',
+]
+
+# ---------------------------------------------------------------------------
+# pytest and coverage configuration.
+# ---------------------------------------------------------------------------
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Backend uses flat imports (`from analytics import router`), so expose both
+# the repository root and the backend directory on the test import path.
+pythonpath = [".", "backend"]
+addopts = "-ra --strict-markers"
+markers = [
+    "integration: PostgreSQL-backed tests requiring a test database",
+    "ollama_smoke: optional real Ollama model smoke tests (excluded from normal CI)",
+]
+
+[tool.coverage.run]
+source = ["backend"]
+branch = true
+omit = ["*/__pycache__/*"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+fail_under = 80

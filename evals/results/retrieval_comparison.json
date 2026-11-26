@@ -1,0 +1,803 @@
+{
+  "eval_set": "evals/v1/eval_set.jsonl",
+  "generated_at": "2026-11-25T22:17:08.054238+00:00",
+  "note": "OFFLINE PROXY MEASUREMENT, NOT A REAL-EMBEDDING RESULT. The 'vector' strategy is a deterministic token-overlap stand-in for embedding search; the corpus is built from golden-fixture aggregates, not from a populated FAISS index, and metadata filtering uses eval-set ground truth as an oracle. Final configuration must be confirmed with real Ollama embeddings on the approved eval set before changing production retrieval.",
+  "is_real_embedding_measurement": false,
+  "corpus": {
+    "source": "tests/fixtures/golden_expected.json",
+    "documents": 36,
+    "shape": "InsightText-style metadata (metric, dimensions, filters, period, values)",
+    "generated_at": "2026-01-01T00:00:00+00:00"
+  },
+  "strategies": [
+    "vector",
+    "metadata_filtered",
+    "hybrid",
+    "hybrid_reranked"
+  ],
+  "strategy_descriptions": {
+    "vector": "Token overlap between the question and insight text (PROXY for embeddings).",
+    "metadata_filtered": "Oracle metadata match (metric/filters/period) restricts candidates first.",
+    "hybrid": "Token overlap plus a boost for documents matching expected metadata.",
+    "hybrid_reranked": "Hybrid, then a second-stage boost for exact metric and period matches."
+  },
+  "k_values": [
+    1,
+    3,
+    5,
+    10
+  ],
+  "supported_cases": 91,
+  "results": {
+    "vector": {
+      "1": {
+        "hits": 77,
+        "cases": 91,
+        "recall": 0.8462,
+        "per_category": {
+          "adr": {
+            "hits": 9,
+            "cases": 11,
+            "recall": 0.8182
+          },
+          "cancellation": {
+            "hits": 12,
+            "cases": 13,
+            "recall": 0.9231
+          },
+          "filters": {
+            "hits": 7,
+            "cases": 12,
+            "recall": 0.5833
+          },
+          "geography": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          },
+          "lead_time": {
+            "hits": 9,
+            "cases": 11,
+            "recall": 0.8182
+          },
+          "monthly": {
+            "hits": 9,
+            "cases": 9,
+            "recall": 1.0
+          },
+          "revenue": {
+            "hits": 12,
+            "cases": 15,
+            "recall": 0.8
+          },
+          "stay": {
+            "hits": 9,
+            "cases": 10,
+            "recall": 0.9
+          }
+        }
+      },
+      "3": {
+        "hits": 81,
+        "cases": 91,
+        "recall": 0.8901,
+        "per_category": {
+          "adr": {
+            "hits": 9,
+            "cases": 11,
+            "recall": 0.8182
+          },
+          "cancellation": {
+            "hits": 13,
+            "cases": 13,
+            "recall": 1.0
+          },
+          "filters": {
+            "hits": 9,
+            "cases": 12,
+            "recall": 0.75
+          },
+          "geography": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          },
+          "lead_time": {
+            "hits": 10,
+            "cases": 11,
+            "recall": 0.9091
+          },
+          "monthly": {
+            "hits": 9,
+            "cases": 9,
+            "recall": 1.0
+          },
+          "revenue": {
+            "hits": 12,
+            "cases": 15,
+            "recall": 0.8
+          },
+          "stay": {
+            "hits": 9,
+            "cases": 10,
+            "recall": 0.9
+          }
+        }
+      },
+      "5": {
+        "hits": 82,
+        "cases": 91,
+        "recall": 0.9011,
+        "per_category": {
+          "adr": {
+            "hits": 9,
+            "cases": 11,
+            "recall": 0.8182
+          },
+          "cancellation": {
+            "hits": 13,
+            "cases": 13,
+            "recall": 1.0
+          },
+          "filters": {
+            "hits": 10,
+            "cases": 12,
+            "recall": 0.8333
+          },
+          "geography": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          },
+          "lead_time": {
+            "hits": 10,
+            "cases": 11,
+            "recall": 0.9091
+          },
+          "monthly": {
+            "hits": 9,
+            "cases": 9,
+            "recall": 1.0
+          },
+          "revenue": {
+            "hits": 12,
+            "cases": 15,
+            "recall": 0.8
+          },
+          "stay": {
+            "hits": 9,
+            "cases": 10,
+            "recall": 0.9
+          }
+        }
+      },
+      "10": {
+        "hits": 84,
+        "cases": 91,
+        "recall": 0.9231,
+        "per_category": {
+          "adr": {
+            "hits": 9,
+            "cases": 11,
+            "recall": 0.8182
+          },
+          "cancellation": {
+            "hits": 13,
+            "cases": 13,
+            "recall": 1.0
+          },
+          "filters": {
+            "hits": 10,
+            "cases": 12,
+            "recall": 0.8333
+          },
+          "geography": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          },
+          "lead_time": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "monthly": {
+            "hits": 9,
+            "cases": 9,
+            "recall": 1.0
+          },
+          "revenue": {
+            "hits": 12,
+            "cases": 15,
+            "recall": 0.8
+          },
+          "stay": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          }
+        }
+      }
+    },
+    "metadata_filtered": {
+      "1": {
+        "hits": 91,
+        "cases": 91,
+        "recall": 1.0,
+        "per_category": {
+          "adr": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "cancellation": {
+            "hits": 13,
+            "cases": 13,
+            "recall": 1.0
+          },
+          "filters": {
+            "hits": 12,
+            "cases": 12,
+            "recall": 1.0
+          },
+          "geography": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          },
+          "lead_time": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "monthly": {
+            "hits": 9,
+            "cases": 9,
+            "recall": 1.0
+          },
+          "revenue": {
+            "hits": 15,
+            "cases": 15,
+            "recall": 1.0
+          },
+          "stay": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          }
+        }
+      },
+      "3": {
+        "hits": 91,
+        "cases": 91,
+        "recall": 1.0,
+        "per_category": {
+          "adr": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "cancellation": {
+            "hits": 13,
+            "cases": 13,
+            "recall": 1.0
+          },
+          "filters": {
+            "hits": 12,
+            "cases": 12,
+            "recall": 1.0
+          },
+          "geography": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          },
+          "lead_time": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "monthly": {
+            "hits": 9,
+            "cases": 9,
+            "recall": 1.0
+          },
+          "revenue": {
+            "hits": 15,
+            "cases": 15,
+            "recall": 1.0
+          },
+          "stay": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          }
+        }
+      },
+      "5": {
+        "hits": 91,
+        "cases": 91,
+        "recall": 1.0,
+        "per_category": {
+          "adr": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "cancellation": {
+            "hits": 13,
+            "cases": 13,
+            "recall": 1.0
+          },
+          "filters": {
+            "hits": 12,
+            "cases": 12,
+            "recall": 1.0
+          },
+          "geography": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          },
+          "lead_time": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "monthly": {
+            "hits": 9,
+            "cases": 9,
+            "recall": 1.0
+          },
+          "revenue": {
+            "hits": 15,
+            "cases": 15,
+            "recall": 1.0
+          },
+          "stay": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          }
+        }
+      },
+      "10": {
+        "hits": 91,
+        "cases": 91,
+        "recall": 1.0,
+        "per_category": {
+          "adr": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "cancellation": {
+            "hits": 13,
+            "cases": 13,
+            "recall": 1.0
+          },
+          "filters": {
+            "hits": 12,
+            "cases": 12,
+            "recall": 1.0
+          },
+          "geography": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          },
+          "lead_time": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "monthly": {
+            "hits": 9,
+            "cases": 9,
+            "recall": 1.0
+          },
+          "revenue": {
+            "hits": 15,
+            "cases": 15,
+            "recall": 1.0
+          },
+          "stay": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          }
+        }
+      }
+    },
+    "hybrid": {
+      "1": {
+        "hits": 91,
+        "cases": 91,
+        "recall": 1.0,
+        "per_category": {
+          "adr": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "cancellation": {
+            "hits": 13,
+            "cases": 13,
+            "recall": 1.0
+          },
+          "filters": {
+            "hits": 12,
+            "cases": 12,
+            "recall": 1.0
+          },
+          "geography": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          },
+          "lead_time": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "monthly": {
+            "hits": 9,
+            "cases": 9,
+            "recall": 1.0
+          },
+          "revenue": {
+            "hits": 15,
+            "cases": 15,
+            "recall": 1.0
+          },
+          "stay": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          }
+        }
+      },
+      "3": {
+        "hits": 91,
+        "cases": 91,
+        "recall": 1.0,
+        "per_category": {
+          "adr": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "cancellation": {
+            "hits": 13,
+            "cases": 13,
+            "recall": 1.0
+          },
+          "filters": {
+            "hits": 12,
+            "cases": 12,
+            "recall": 1.0
+          },
+          "geography": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          },
+          "lead_time": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "monthly": {
+            "hits": 9,
+            "cases": 9,
+            "recall": 1.0
+          },
+          "revenue": {
+            "hits": 15,
+            "cases": 15,
+            "recall": 1.0
+          },
+          "stay": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          }
+        }
+      },
+      "5": {
+        "hits": 91,
+        "cases": 91,
+        "recall": 1.0,
+        "per_category": {
+          "adr": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "cancellation": {
+            "hits": 13,
+            "cases": 13,
+            "recall": 1.0
+          },
+          "filters": {
+            "hits": 12,
+            "cases": 12,
+            "recall": 1.0
+          },
+          "geography": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          },
+          "lead_time": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "monthly": {
+            "hits": 9,
+            "cases": 9,
+            "recall": 1.0
+          },
+          "revenue": {
+            "hits": 15,
+            "cases": 15,
+            "recall": 1.0
+          },
+          "stay": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          }
+        }
+      },
+      "10": {
+        "hits": 91,
+        "cases": 91,
+        "recall": 1.0,
+        "per_category": {
+          "adr": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "cancellation": {
+            "hits": 13,
+            "cases": 13,
+            "recall": 1.0
+          },
+          "filters": {
+            "hits": 12,
+            "cases": 12,
+            "recall": 1.0
+          },
+          "geography": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          },
+          "lead_time": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "monthly": {
+            "hits": 9,
+            "cases": 9,
+            "recall": 1.0
+          },
+          "revenue": {
+            "hits": 15,
+            "cases": 15,
+            "recall": 1.0
+          },
+          "stay": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          }
+        }
+      }
+    },
+    "hybrid_reranked": {
+      "1": {
+        "hits": 91,
+        "cases": 91,
+        "recall": 1.0,
+        "per_category": {
+          "adr": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "cancellation": {
+            "hits": 13,
+            "cases": 13,
+            "recall": 1.0
+          },
+          "filters": {
+            "hits": 12,
+            "cases": 12,
+            "recall": 1.0
+          },
+          "geography": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          },
+          "lead_time": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "monthly": {
+            "hits": 9,
+            "cases": 9,
+            "recall": 1.0
+          },
+          "revenue": {
+            "hits": 15,
+            "cases": 15,
+            "recall": 1.0
+          },
+          "stay": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          }
+        }
+      },
+      "3": {
+        "hits": 91,
+        "cases": 91,
+        "recall": 1.0,
+        "per_category": {
+          "adr": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "cancellation": {
+            "hits": 13,
+            "cases": 13,
+            "recall": 1.0
+          },
+          "filters": {
+            "hits": 12,
+            "cases": 12,
+            "recall": 1.0
+          },
+          "geography": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          },
+          "lead_time": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "monthly": {
+            "hits": 9,
+            "cases": 9,
+            "recall": 1.0
+          },
+          "revenue": {
+            "hits": 15,
+            "cases": 15,
+            "recall": 1.0
+          },
+          "stay": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          }
+        }
+      },
+      "5": {
+        "hits": 91,
+        "cases": 91,
+        "recall": 1.0,
+        "per_category": {
+          "adr": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "cancellation": {
+            "hits": 13,
+            "cases": 13,
+            "recall": 1.0
+          },
+          "filters": {
+            "hits": 12,
+            "cases": 12,
+            "recall": 1.0
+          },
+          "geography": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          },
+          "lead_time": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "monthly": {
+            "hits": 9,
+            "cases": 9,
+            "recall": 1.0
+          },
+          "revenue": {
+            "hits": 15,
+            "cases": 15,
+            "recall": 1.0
+          },
+          "stay": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          }
+        }
+      },
+      "10": {
+        "hits": 91,
+        "cases": 91,
+        "recall": 1.0,
+        "per_category": {
+          "adr": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "cancellation": {
+            "hits": 13,
+            "cases": 13,
+            "recall": 1.0
+          },
+          "filters": {
+            "hits": 12,
+            "cases": 12,
+            "recall": 1.0
+          },
+          "geography": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          },
+          "lead_time": {
+            "hits": 11,
+            "cases": 11,
+            "recall": 1.0
+          },
+          "monthly": {
+            "hits": 9,
+            "cases": 9,
+            "recall": 1.0
+          },
+          "revenue": {
+            "hits": 15,
+            "cases": 15,
+            "recall": 1.0
+          },
+          "stay": {
+            "hits": 10,
+            "cases": 10,
+            "recall": 1.0
+          }
+        }
+      }
+    }
+  },
+  "best_proxy_recall_at_5": {
+    "strategy": "metadata_filtered",
+    "recall": 1.0
+  },
+  "data_quality": {
+    "total_cases": 110,
+    "supported_cases": 91,
+    "minimum_total_required": 100,
+    "guard_passes": true
+  }
+}

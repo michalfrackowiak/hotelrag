@@ -1,0 +1,13 @@
+hotel,is_canceled,lead_time,arrival_date_year,arrival_date_month,adr,stays_in_week_nights,stays_in_weekend_nights,country,revenue,market_segment,dataset_version
+Resort Hotel,0,10,2015,July,100.0,2,0,GBR,200.0,Transient,dev
+Resort Hotel,1,20,2015,July,100.0,1,1,GBR,200.0,Group,dev
+City Hotel,0,30,2015,April,50.0,3,0,USA,150.0,Transient,dev
+City Hotel,0,40,2015,February,80.0,0,0,PRT,0.0,Group,dev
+City Hotel,1,50,2015,February,80.0,2,1,,240.0,Transient,dev
+Resort Hotel,0,60,2015,July,,1,0,FRA,75.0,Group,dev
+City Hotel,0,70,2016,January,60.0,1,2,USA,180.0,Transient,dev
+Resort Hotel,0,80,2016,January,120.0,2,0,GBR,240.0,Group,dev
+City Hotel,1,90,2016,March,40.0,1,0,USA,40.0,Transient,dev
+Resort Hotel,0,100,2016,March,200.0,3,2,,1000.0,Group,dev
+City Hotel,0,110,2016,March,60.0,0,1,GBR,60.0,Transient,dev
+Resort Hotel,1,120,2015,April,90.0,1,1,FRA,180.0,Group,dev

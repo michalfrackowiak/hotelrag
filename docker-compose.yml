@@ -1,0 +1,90 @@
+# Compose v2 syntax; run from the repository root. No obsolete `version:` key.
+#
+# Both build contexts are the repository root: the backend image needs the
+# pinned requirements.lock.txt from there, and the frontend Dockerfile is
+# selected explicitly. .env is read only through `env_file` (backend) and
+# Compose variable interpolation (db); it is never bind-mounted.
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${DATABASE_USER}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in .env before starting the stack}
+      POSTGRES_DB: ${DATABASE_NAME}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER} -d ${DATABASE_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file: .env
+    environment:
+      DATABASE_HOST: db
+      OLLAMA_BASE_URL: http://ollama:11434
+      # Core stack is analytics-only by default; set RAG_ENABLED=true in .env
+      # together with --profile ollama to enable chat/RAG.
+      RAG_ENABLED: "${RAG_ENABLED:-false}"
+      CORS_ORIGINS: '["http://localhost:8501"]'
+      FRONTEND_API_ENDPOINT: http://localhost:8000/api/v1
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/live', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    ports:
+      - "8000:8000"
+    # Read-only dataset mount so `seed.py` can find its default CSV. This is
+    # data, not a secret; the image itself contains no dataset or .env file.
+    volumes:
+      - ./Datasets:/app/Datasets:ro
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    environment:
+      # Streamlit executes server-side, so Compose internal DNS resolves here.
+      FRONTEND_API_ENDPOINT: http://backend:8000/api/v1
+    depends_on:
+      backend:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    ports:
+      - "8501:8501"
+    restart: unless-stopped
+
+  # Ollama is optional: it only starts when the `ollama` profile is enabled,
+  # e.g. `docker compose --profile ollama up --build`. Models are not bundled;
+  # pull them once after the first start (they persist in ollama_data and are
+  # reused afterwards):
+  #   docker compose --profile ollama exec ollama ollama pull phi4:latest
+  #   docker compose --profile ollama exec ollama ollama pull nomic-embed-text:latest
+  ollama:
+    image: ollama/ollama
+    profiles:
+      - ollama
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "11434:11434"
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  ollama_data:

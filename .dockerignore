@@ -1,0 +1,40 @@
+# Version control
+.git
+.gitignore
+
+# Local environments and secrets (keep .env.example as documentation)
+.venv
+venv
+env
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+secrets/
+
+# Python caches and tool data
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache
+.ruff_cache
+.mypy_cache
+
+# Notebooks, datasets, and generated vector indexes
+*.ipynb
+notebooks/
+data_cleaning/
+Datasets/
+datasets/
+*.csv
+faiss_index/
+*.faiss
+*.pkl
+
+# Caches and logs
+.cache/
+logs/
+*.log

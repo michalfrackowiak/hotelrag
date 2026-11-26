@@ -1,0 +1,88 @@
+{
+  "eval_set": "evals\\v1\\eval_set.jsonl",
+  "generated_at": "2026-11-25T21:57:23.071514+00:00",
+  "totals": {
+    "cases": 110,
+    "unique_ids": 110,
+    "classification_agreements": 110,
+    "classifier_agreement": 1.0,
+    "schema_problem_cases": 0,
+    "evidence_checked": 0,
+    "evidence_matched": 0,
+    "mismatches": 0
+  },
+  "per_category": {
+    "revenue": {
+      "cases": 15,
+      "classification_agreements": 15,
+      "schema_problems": 0,
+      "classifier_agreement": 1.0
+    },
+    "cancellation": {
+      "cases": 13,
+      "classification_agreements": 13,
+      "schema_problems": 0,
+      "classifier_agreement": 1.0
+    },
+    "adr": {
+      "cases": 11,
+      "classification_agreements": 11,
+      "schema_problems": 0,
+      "classifier_agreement": 1.0
+    },
+    "lead_time": {
+      "cases": 11,
+      "classification_agreements": 11,
+      "schema_problems": 0,
+      "classifier_agreement": 1.0
+    },
+    "stay": {
+      "cases": 10,
+      "classification_agreements": 10,
+      "schema_problems": 0,
+      "classifier_agreement": 1.0
+    },
+    "geography": {
+      "cases": 10,
+      "classification_agreements": 10,
+      "schema_problems": 0,
+      "classifier_agreement": 1.0
+    },
+    "monthly": {
+      "cases": 9,
+      "classification_agreements": 9,
+      "schema_problems": 0,
+      "classifier_agreement": 1.0
+    },
+    "filters": {
+      "cases": 12,
+      "classification_agreements": 12,
+      "schema_problems": 0,
+      "classifier_agreement": 1.0
+    },
+    "ambiguous": {
+      "cases": 10,
+      "classification_agreements": 10,
+      "schema_problems": 0,
+      "classifier_agreement": 1.0
+    },
+    "unsupported": {
+      "cases": 9,
+      "classification_agreements": 9,
+      "schema_problems": 0,
+      "classifier_agreement": 1.0
+    }
+  },
+  "evidence": {
+    "status": "not_measured",
+    "reason": "No --index manifest supplied; metadata checks were skipped."
+  },
+  "model_quality_metrics": {
+    "recall_at_5": null,
+    "grounded_answer_score": null,
+    "refusal_clarification_score": null,
+    "status": "not_measured",
+    "note": "Not measured by this offline harness. Recall@5, grounded-answer score and refusal/clarification accuracy require a separate reviewed run with a real Ollama model and a populated FAISS index; no value is inferred here."
+  },
+  "mismatches": []
+}

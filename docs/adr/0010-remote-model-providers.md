@@ -1,0 +1,83 @@
+# ADR-0010: Remote model providers
+
+- **Status:** proposed — requires decision
+- **Date:** 2026-11-26
+- **Deciders:** human owner required
+- **Roadmap reference:** Phase 5 "Optional managed AI providers" (P2);
+  Phase 2 "Provider abstraction"; ADR-0006
+
+## Context
+
+`backend/config.py` accepts only `LLM_PROVIDER=ollama` and fails fast on any
+other value. `backend/rag.py` builds `OllamaEmbeddings` (`nomic-embed-text:latest`)
+and `OllamaLLM` (`phi4:latest`) from `settings.ollama_base_url`; the optional
+Compose `ollama` profile keeps models in `ollama_data`. Provider settings are
+configurable without code edits, but embedding dimensions, request timeout and
+retries are validated metadata only (see `docs/PROVIDERS.md`).
+
+ADR-0006 is itself "proposed — requires decision" and lists the governance,
+redaction, evaluation, behavioral-invariant and rollback requirements that are
+not yet satisfied. The eval set in `evals/VERSION.md` needs human sign-off, and
+`docs/RETRIEVAL_EXPERIMENTS.md` explicitly says its proxy numbers are NOT
+real-embedding results. No remote provider has been approved, contacted, or
+configured, and no credential or endpoint is recorded anywhere.
+
+The baseline and required measurements are in
+[docs/scaleout/EVALUATION.md](../scaleout/EVALUATION.md); the measurable gates
+are in [docs/scaleout/DECISION_GATES.md](../scaleout/DECISION_GATES.md).
+
+## Decision
+
+Proposed default: **keep local Ollama and do not enable any remote provider.**
+This option is **NOT implemented** and requires measurement plus human sign-off.
+
+If the owner confirms that Gate 0 and Gate 4 have passed, this decision must be
+approved through ADR-0006 (or a superseding record) before any integration,
+dependency, endpoint, credential, or provider-specific prompt change is made.
+`LLM_PROVIDER` must not be broadened before that sign-off. No provider, model,
+price, or data-processing agreement is selected here.
+
+## Consequences
+
+- Ollama stays the mandatory local baseline and fallback; no prompt or context
+  currently leaves the machine, and there is no new egress or provider bill.
+- A remote provider could improve quality, latency or cost profiles, but only
+  if a real-model run on the signed-off eval set shows no regression in
+  grounding, citations and refusal/clarification behavior.
+- Governance risk is the strongest constraint: secrets, credentials, guest PII
+  and unnecessary booking content must never reach a provider; retention,
+  deletion and transport rules need a named approver.
+- Provider scores may not be L2 distances, so the relevance gate
+  (`RAG_SCORE_IS_DISTANCE`) must be verified; different embedding dimensions
+  force a full index rebuild.
+- Provider/model/prompt/index versions must be recorded with evaluation runs
+  and releases; the prompt is currently an inline template and is not versioned.
+
+## Re-evaluation trigger
+
+Revisit when Gate 0 is complete and Gate 4 shows a real quality/latency/cost
+benefit, with provider policy approval, redaction review, no evaluation
+regression, and a tested rollback to Ollama. Offline proxy numbers never qualify.
+
+## Human input required
+
+- Named owner and sign-off date, plus the policy decision in ADR-0006 on which
+  providers (if any) are allowed and for which data classifications.
+- Confirmation or replacement of every **PROPOSED** threshold in Gate 4.
+- Redaction, retention and egress policy approval, budget/token quotas, rate
+  limits, and whether Ollama must remain a mandatory fallback.
+- Rollback owner and drill date.
+
+## Alternatives considered
+
+- **Keep Ollama only:** current baseline; retained until policy and measurement
+  justify a change.
+- **Adopt a managed provider as default:** conflicts with "local-first,
+  provider-flexible" and has no governance sign-off; rejected for now.
+- **Abstract generation only:** rejected because embeddings change index
+  dimensions and retrieval quality and need the same versioning discipline.
+
+## Status note
+
+Nothing in this ADR authorises implementation. Until ADR-0006 and this record
+are signed by a named owner, `LLM_PROVIDER=ollama` remains the only setting.

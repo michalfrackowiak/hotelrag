@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "title": "Hotel RAG - in-process observability (example)",
+  "status": "EXAMPLE ONLY - no dashboard is deployed or persisted by the application",
+  "data_sources": [
+    {
+      "id": "metrics_text",
+      "description": "GET /api/v1/metrics (Prometheus-style plain text)",
+      "note": "Scrape or ingest per process; state is process-local and resets on restart."
+    },
+    {
+      "id": "status_json",
+      "description": "GET /api/v1/observability/status",
+      "note": "Enabled flags, current request_id/trace_id, metric names, series count."
+    }
+  ],
+  "panels": [
+    {
+      "id": "request-rate",
+      "title": "Request rate by status",
+      "type": "timeseries",
+      "source": "metrics_text",
+      "expr": "sum by (status) (rate(http_requests_total[5m]))",
+      "y_axis": "requests/s"
+    },
+    {
+      "id": "error-rate",
+      "title": "5xx ratio",
+      "type": "timeseries",
+      "source": "metrics_text",
+      "expr": "sum(rate(http_requests_total{status=~\"5..\"}[5m])) / sum(rate(http_requests_total[5m]))",
+      "note": "PROPOSED alert threshold in docs/alerts.md requires sign-off."
+    },
+    {
+      "id": "latency-p95",
+      "title": "p95 request duration by route template",
+      "type": "timeseries",
+      "source": "metrics_text",
+      "expr": "histogram_quantile(0.95, sum by (le, path) (rate(http_request_duration_ms_bucket[5m])))",
+      "y_axis": "ms",
+      "note": "No latency budget is asserted until Phase 1 baselines are measured and agreed."
+    },
+    {
+      "id": "slow-requests",
+      "title": "Slow request log events",
+      "type": "logs",
+      "source": "log stream",
+      "query": "event=\"slow_request\"",
+      "note": "Requires OBSERVABILITY_LOG_JSON=true and a log shipper chosen by the operator."
+    },
+    {
+      "id": "readiness-503",
+      "title": "Readiness 503 count",
+      "type": "stat",
+      "source": "metrics_text",
+      "expr": "sum(increase(http_requests_total{path=~\"/api/v1/health(/ready)?\",status=\"503\"}[15m]))",
+      "note": "In RAG_ENABLED=false mode a not-ready vector store is expected; annotate the panel."
+    },
+    {
+      "id": "cache-hit-rate",
+      "title": "Analytics cache hit ratio",
+      "type": "gauge",
+      "source": "metrics_text",
+      "expr": "sum(rate(cache_hits_total[15m])) / (sum(rate(cache_hits_total[15m])) + sum(rate(cache_misses_total[15m])))",
+      "note": "Meaningless when ANALYTICS_CACHE_ENABLED=false; PROPOSED threshold needs sign-off."
+    },
+    {
+      "id": "correlation",
+      "title": "Current correlation ids",
+      "type": "table",
+      "source": "status_json",
+      "fields": [
+        "request_id",
+        "trace_id",
+        "slow_request_ms",
+        "metrics_enabled",
+        "log_json",
+        "series_count"
+      ]
+    }
+  ],
+  "not_implemented": [
+    "No external collector, metric store, scraper, log shipper or alert manager is installed.",
+    "No distributed tracing backend or span storage; X-Trace-ID is a single correlation token.",
+    "No persistent dashboards: this file is a static example that must be copied into a tool after an infrastructure decision."
+  ]
+}
