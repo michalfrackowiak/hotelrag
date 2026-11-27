@@ -1,10 +1,14 @@
 # ADR-0009: Object storage
 
-- **Status:** proposed — requires decision
+- **Status:** proposed — not approved; no scale-out in v1 per D6 (2026-11-27)
 - **Date:** 2026-11-26
-- **Deciders:** human owner required
+- **Deciders:** human owner required (for any future flip)
 - **Roadmap reference:** Phase 4 "Scale-out options" (P2), "Data protection" (P0),
   "Resilience" (P1)
+
+> **Decision note (D6, 2026-11-27):** no scale-out was approved for v1; named Docker volumes and
+> the local filesystem remain in force. All gate thresholds below remain **PROPOSED** and are not
+> approved numbers. A future flip requires Gate 0 + Gate 3 evidence and a new/superseding ADR.
 
 ## Context
 

@@ -1,16 +1,18 @@
 # Retention and deletion policies
 
-> **Status:** PROPOSED defaults — **not approved**. Every number and deletion
-> mechanic below is a proposal from `backend/data_protection.py` and requires
-> the sign-off recorded at the end of this document. Nothing here is an active
-> legal hold or an implemented deletion job.
+> **Status:** APPROVED 2026-11-27 under D7 (recommended Option A accepted). The
+> retention values below are approved as POLICY. Deletion mechanics are
+> documented manual procedures, not an implemented deletion job; no legal-hold
+> workflow or active hold exists, and the ingestion timestamp column has not yet
+> been added. Named owners for holds, keys and approvers are still needed at
+> implementation time.
 >
 > **Roadmap reference:** Phase 4 P0 "Data protection"; v1.0 exit criteria on
 > recovery and operational runbooks.
 
-## Proposed retention table
+## Approved retention table
 
-| Category | Proposed retention | Deletion method | Legal hold flag | Scope / notes |
+| Category | Approved retention | Deletion method | Legal hold flag | Scope / notes |
 |---|---:|---|---:|---|
 | `analytics_raw` | 1095 days (3 years) | `hard_delete_rows` | yes | Raw `hotel_bookings` rows, counted from ingestion timestamp. Derived metrics are rebuilt from these rows. |
 | `feedback` | 180 days | `hard_delete_records` | yes | Review record including comment and linkage metadata; comment redaction is a separate immediate action. |
@@ -50,7 +52,7 @@ deletion runs in this repository today.
 2. Prefer `feedback_store.redact()` when only the comment must be withdrawn;
    use `feedback_store.delete()` for a hard delete of the whole record. Both are
    owner-gated by the provisional `X-User-ID` audit key, which is **not
-   authentication** (ADR-0002 pending).
+   authentication** (ADR-0002 matrix approved; enforcement deferred until D1).
 3. Record the deletion in the administrative audit log via `abuse.audit_action`
    (`delete` / `update`) without logging comment text.
 4. If feedback is later persisted to a database, apply the same cutoff there and
@@ -96,34 +98,42 @@ deletion runs in this repository today.
   scope, start/end dates and release must be recorded in the deletion log.
 - When a hold is released, normal deletion resumes from the original schedule;
   do not silently restart the clock.
-- Legal and privacy owners must confirm which categories are hold-eligible
-  before these flags are treated as approved.
+- Named legal and privacy owners must still confirm which categories are
+  hold-eligible, who may place/release a hold, and where hold records are kept
+  (implementation input; the capability markers above are approved policy).
 
-## Manual review / sign-off checklist
+## Review checklist and recorded decision
 
-Record a name and date for every item; this document is not considered approved
-until all boxes are checked.
+The retention values were approved as POLICY by the repository owner on
+2026-11-27 under D7 (recommended actions accepted). Checked items are decided;
+unchecked items are implementation inputs with named owners still to be assigned
+and do not reopen the policy decision.
 
-- [ ] Data owner approves `analytics_raw = 1095 days` (or supplies a different
-      value and justification).
-- [ ] Privacy/DPO owner approves `feedback = 180 days` and the immediate comment
-      redaction path.
-- [ ] Security/ops owner approves `audit = 365 days` and the log-rotation
-      deletion procedure.
-- [ ] Product owner approves `sessions = 30 days` and the relationship to
-      `SESSION_TTL_MINUTES`.
-- [ ] Ops owner confirms `derived_indexes` is rebuild-only and that a restore
-      drill rebuilds the index rather than copying it.
-- [ ] Legal owner confirms which categories may be placed under legal hold, who
-      may place/release a hold, and where hold records are kept.
-- [ ] Ops owner adds an ingestion timestamp column (migration) and schedules a
-      deletion job with monitoring, retries and an auditable deletion log.
-- [ ] Ops owner aligns backup retention (currently "at least 30 days of
+- [x] `analytics_raw = 1095 days` approved as POLICY (named data owner to be
+      assigned at implementation time).
+- [x] `feedback = 180 days` and the immediate comment redaction path approved as
+      POLICY (named privacy/DPO owner to be assigned).
+- [x] `audit = 365 days` and the log-rotation deletion procedure approved as
+      POLICY (named security/ops owner to be assigned).
+- [x] `sessions = 30 days` and the relationship to `SESSION_TTL_MINUTES`
+      approved as POLICY (named product owner to be assigned).
+- [x] `derived_indexes` is rebuild-only as POLICY; a restore drill must rebuild
+      the index rather than copy it (named ops owner to be assigned).
+- [ ] Named legal owner confirms which categories may be placed under legal
+      hold, who may place/release a hold, and where hold records are kept.
+- [ ] Named ops owner adds an ingestion timestamp column (migration) and
+      schedules a deletion job with monitoring, retries and an auditable
+      deletion log (none exists today).
+- [ ] Named ops owner aligns backup retention (currently "at least 30 days of
       off-host encrypted copies" in `docs/resilience/backup-and-restore.md`)
       with the approved data retention and legal-hold rules.
-- [ ] Security owner signs off on encryption of backup artifacts and Postgres
-      TLS; see `docs/DATA_PROTECTION.md` (not implemented in code).
-- [ ] Human owner confirms the tenant-isolation decision (ADR-0003) and
-      authorization model (ADR-0002), since retention/deletion must be scoped
-      consistently across tenants.
-- [ ] Named owner and sign-off date recorded here: **__________ / __________**.
+- [ ] Named security owner implements and verifies encryption of backup
+      artifacts and Postgres TLS; see `docs/DATA_PROTECTION.md` (not implemented
+      in code).
+- [x] Tenant-isolation decision (ADR-0003 single-tenant) and authorization model
+      (ADR-0002 matrix approved) are recorded; retention/deletion must be scoped
+      consistently across tenants once enforcement exists.
+
+**Recorded decision:** repository owner (recommended actions accepted 2026-11-27)
+— D7 Option A accepted; the retention values above are approved as POLICY.
+Implementation of the unchecked items is pending.

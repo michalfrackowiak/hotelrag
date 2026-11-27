@@ -1,10 +1,15 @@
 # ADR-0010: Remote model providers
 
-- **Status:** proposed — requires decision
+- **Status:** proposed — not approved; remote providers not permitted (D5) and no scale-out in v1 (D6, 2026-11-27)
 - **Date:** 2026-11-26
-- **Deciders:** human owner required
+- **Deciders:** human owner required (for any future flip)
 - **Roadmap reference:** Phase 5 "Optional managed AI providers" (P2);
   Phase 2 "Provider abstraction"; ADR-0006
+
+> **Decision note (D5/D6):** remote providers are not permitted for v1 and no scale-out was
+> approved (2026-11-27); ADR-0006 remains accepted for local Ollama. All gate thresholds below
+> remain **PROPOSED** and are not approved numbers. A future flip requires Gate 0 + Gate 4 evidence
+> and a new/superseding ADR.
 
 ## Context
 

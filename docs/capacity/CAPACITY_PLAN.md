@@ -25,11 +25,11 @@ labels its Recall@k figures as offline proxy measurements, not real-model
 results. The existing `EXPLAIN` notes are *expected* access paths, not observed
 ones. Any target set now would be a proposal, not a validated budget.
 
-Out of scope: choosing a broker or worker topology (ADR-0005 is **proposed —
-sign-off pending**), choosing a production model provider (ADR-0006 accepted for
-v1 as local Ollama only), changing authorization (ADR-0002 matrix approved, but
-enforcement is opt-in and off by default pending verified identity under D1), and
-declaring the v1.0 exit criteria met.
+Out of scope: choosing a broker or worker topology (ADR-0005 accepts the
+in-process boundary for v1 under D8, 2026-11-27), choosing a production model
+provider (ADR-0006 accepted for v1 as local Ollama only), changing authorization
+(ADR-0002 matrix approved, but enforcement is opt-in and off by default pending
+verified identity under D1), and declaring the v1.0 exit criteria met.
 
 ## 2. AGREED inputs vs MISSING inputs
 
@@ -60,7 +60,7 @@ exist yet; no number is invented for it.
 | Measured API p50/p95/p99 by endpoint, dataset tier and concurrency tier | No Phase 1 performance baseline was recorded in `docs/PERFORMANCE.md`. | Engineering — **OPEN** |
 | Measured DB evidence (`EXPLAIN (ANALYZE, BUFFERS)`, active connections, slow queries, rows scanned) | Index use is asserted as *expected*, never observed. | Engineering — **OPEN** |
 | Measured model latency/errors/tokens and cost budget for `/ask` and embeddings | Model calls dominate the tail; quota protection is wired into `/ask` but disabled by default, and no verified identity exists yet (D1). | AI/platform owner — **OPEN** |
-| Worker/job volume, cadence, delivery guarantee, topology and dead-letter ownership | ADR-0005 is proposed; no worker service exists in Compose and the queue is process-local. | Human owner of ADR-0005 — **OPEN** |
+| Worker/job volume, cadence, delivery guarantee, topology and dead-letter ownership | ADR-0005 is accepted for v1 as the in-process boundary (D8, 2026-11-27); no worker service exists in Compose and the queue is process-local. These are inputs for any future broker decision. | Named owner for future broker inputs — **OPEN** (implementation input) |
 | Availability measurement window, error-budget policy and alert thresholds | 99.9% cannot be claimed without a measurement method and an observation window. | Service owner — **OPEN** |
 | Dashboard/alert wiring | `/metrics` and `/api/v1/metrics` are exposed by `backend/main.py`, so cache hit rate, DB signals and job counters can be sampled; no dashboard or alerts are configured yet. | Observability owner — **OPEN** |
 

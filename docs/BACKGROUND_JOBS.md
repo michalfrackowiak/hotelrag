@@ -1,11 +1,12 @@
 # Background jobs (foundation)
 
-> **Status:** foundation only. ADR-0005 ("Durable background jobs") is
-> **proposed — sign-off pending**. `backend/jobs.py` provides a small, testable
-> queue/runner boundary; it is **not** a selected broker, worker deployment, or
-> production job service. Call-site wiring, the concrete broker/backend, worker
-> topology, retention and SLO/delivery guarantees require ADR-0005 sign-off by a
-> named human owner before they can be decided or enabled.
+> **Status:** foundation only. ADR-0005 is **accepted for v1 as the in-process
+> boundary** (D8, 2026-11-27); the durable broker is deferred. `backend/jobs.py`
+> provides a small, testable queue/runner boundary; it is **not** a selected
+> broker, worker deployment, or production job service. Call-site wiring, the
+> concrete broker/backend, worker topology, retention and SLO/delivery guarantees
+> require volume/SLO inputs and a new/superseding D8 decision by a named owner
+> before they can be enabled.
 
 ## Why this exists
 
@@ -168,14 +169,16 @@ untrusted numbers are ignored or sanitized; the queue simply starts with the
 valid records (or empty). Jobs found in `running` state are requeued as `queued`
 because no worker owns them after a restart. This is a **single-process snapshot**, not a durable
 broker or a multi-worker-safe store: concurrent processes must not share one
-file. Multi-worker durability, locking, retention and backup policy are part of
-the undecided ADR-0005 infrastructure choice.
+file. Multi-worker durability, locking, retention and backup policy belong to a
+future broker decision; ADR-0005 is accepted for v1 as the in-process boundary
+(D8, 2026-11-27).
 
 ## What is deliberately not done here
 
 - No call site in `main.py`, `data_gen.py`, `imports.py`, `rag.py`, `export.py`
   or any other module has been changed. Wiring the candidates above is a
-  separate task that must follow ADR-0005 sign-off.
+  separate task that must follow a new/superseding decision under D8
+   (ADR-0005 accepts the in-process boundary for v1).
 - No broker, worker service, HTTP job API, schedule/subscription system,
   database-backed job table, metrics/alerting, or SLO is introduced.
 - ROADMAP.md checkboxes are untouched; this foundation does not mark the

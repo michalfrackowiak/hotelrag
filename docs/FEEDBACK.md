@@ -113,8 +113,9 @@ Today anyone who can reach the API can read the privacy-safe review list, and
 deletion is gated only by the spoofable `X-User-ID` correlation key. Before
 production, human review of feedback must be placed behind verified identity
 and the signed-off viewer/analyst/admin matrix in
-[ADR-0002](adr/0002-authorization-and-roles.md) — currently **proposed,
-requires decision** with a human owner required. Do not treat the header as
-authentication or as a substitute for the pending authorization layer; the
-review list must become an admin/analyst-only, deny-by-default operation when
-that ADR is signed off.
+[ADR-0002](adr/0002-authorization-and-roles.md) — the matrix is **approved
+(2026-11-26)**, with enforcement opt-in and off by default until verified
+identity exists (D1). Do not treat the header as authentication or as a
+substitute for the deferred authorization enforcement; the review list must
+become an admin/analyst-only, deny-by-default operation when identity is
+available and enforcement is enabled.

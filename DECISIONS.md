@@ -1,11 +1,12 @@
 # Human decision packet — remaining production gates
 
 > **Documentation only.** This packet does not change application code, settings, requirements,
-> ROADMAP.md checkboxes, or records any commit. Five decisions are **DECIDED** (D1–D5,
-> 2026-11-26) and three remain **OPEN** (D6–D8). All numeric values quoted here are **PROPOSED**
-> in an existing document (or a roadmap target) and must be confirmed or replaced by a named owner;
-> no new credentials, tenants, provider accounts, or SLO numbers are introduced. Placeholders use
-> `<ANGLE_BRACKETS>`.
+> ROADMAP.md checkboxes, or records any commit. All eight decisions are **DECIDED** — five
+> (D1–D5) on 2026-11-26 and three (D6–D8) on 2026-11-27. Capacity/SLO, Gate and other numeric
+> values remain **PROPOSED** unless explicitly approved: the D7 retention values were approved
+> 2026-11-27, while SLO/Gate/capacity numbers remain PROPOSED and must be confirmed or replaced by
+> a named owner. No new credentials, tenants, provider accounts, or SLO numbers are introduced.
+> Placeholders use `<ANGLE_BRACKETS>`.
 
 ## 1. One-page summary
 
@@ -31,7 +32,11 @@ quality-gate status are unapproved. Roadmap Phase 4 checkboxes are marked `[x]` 
 ADRs are a mix — ADR-0002/0003/0006 accepted, ADR-0001 proposed/deferred; the checkboxes are not
 evidence of production readiness.
 
-**Decisions that block production enablement.** Eight items are tracked in section 2; five were decided by the repository owner on 2026-11-26 (see below) and three remain OPEN:
+**All decisions recorded; implementation prerequisites remain.** All eight items in section 2
+were decided by the repository owner (five on 2026-11-26, three on 2026-11-27). The remaining
+blockers are IMPLEMENTATION prerequisites — no JWT verifier or IdP values, no measured SLOs, no
+secret manager/TLS/backup encryption implemented, no broker, plus the listed negative tests —
+not open decisions:
 - **D1 + D7** block `AUTH_ENABLED=true` (no verifier, no IdP values, no managed secret injection).
 - **D2** is decided (matrix approved): wiring exists in the `backend/main.py` middleware via
   `backend/route_guards.py`, but `AUTHORIZATION_ENFORCED` is off by default; `X-User-Role` is a
@@ -40,25 +45,27 @@ evidence of production readiness.
   (2026-11-26); no multi-tenant enablement is planned.
 - **D4 + D7** block the v1.0 exit criteria (documented/monitored SLOs, encrypted transport/backups,
   managed secrets) — no measurements exist.
-- **D5 + D6** block any non-Ollama provider or scale-out flip (governance, eval, and Gate 0 + 1–4).
-- **D8** blocks durable-job enablement and the Phase 5 connectors/reports foundation.
+- **D5 + D6** bar any non-Ollama provider or scale-out flip in v1; a future flip needs governance,
+  eval, and Gate 0 + 1–4 evidence plus a new/superseding decision.
+- **D8** keeps the in-process job boundary for v1; durable-job enablement (and the Phase 5
+  connectors/reports foundation) awaits volume/SLO inputs and a broker decision.
 
 Production is not enabled by flipping a single flag: each flip below has mandatory negative tests.
 
-## 2. Open decisions
+## 2. Decision register (all recorded)
 
-| ID | Area | Decision needed | Recommended default | Human input required | ADR link | Blocking? | Status |
+| ID | Area | Decision addressed | Recommended default (accepted where noted) | Human input (implementation / future flips) | ADR link | Blocking? | Status |
 |---|---|---|---|---|---|---|---|
 | D1 | Identity | JWT/JWKS library, IdP issuer/audience/client id, MFA enforcement, PKCE vs confidential client, token lifetimes | OIDC auth-code + PKCE public client, backend JWKS verification, MFA at IdP; `AUTH_ENABLED=false` until signed | Named owner; `<ISSUER_URL>`, `<AUDIENCE>`, `<CLIENT_ID>`, `<JWKS_URL>`, library choice, MFA scope, token TTLs | [ADR-0001](docs/adr/0001-authentication.md) | Yes — `AUTH_ENABLED` | DECIDED — deferred; `AUTH_ENABLED=false` until IdP details exist |
 | D2 | Authorization | viewer/analyst/admin matrix, role claim name, admin assigner, `generate-data` exposure | Keep approved 3-role deny-by-default matrix; admin-only `generate-data`, disabled in prod | Matrix sign-off received; role claim name; who assigns admin; delete-other-user rule | [ADR-0002](docs/adr/0002-authorization-and-roles.md) | Yes — route gating | DECIDED — matrix approved; enforcement deferred until D1 |
 | D3 | Tenancy | Multi-tenancy in scope? tenant claim, property semantics, cross-tenant benchmarking | Single-tenant now, tenant-ready schema seam; no header-derived scope | Scope decision; `<TENANT_CLAIM>`, ID format, property semantics, benchmarking plan, index layout | [ADR-0003](docs/adr/0003-tenant-isolation.md) | Yes if multi-tenant | DECIDED — single-tenant for v1; multi-tenancy out of scope |
 | D4 | Capacity / SLO | Production hardware, dataset size, concurrency/RPS, latency budgets, 99.9% error-budget window, load-test owner | Keep current stack; approve inputs and confirm/replace **PROPOSED** budgets only after measured runs | Hardware spec, dataset tier, peak concurrency/RPS, latency budgets, observation window, named load-test owner | No ADR — [CAPACITY_PLAN.md](docs/capacity/CAPACITY_PLAN.md), [DECISION_GATES.md](docs/scaleout/DECISION_GATES.md) | Yes — v1.0 exit criteria | DECIDED — keep all targets PROPOSED; no numbers approved |
 | D5 | Providers | Allowed model providers, prompt redaction/retention, token/cost quotas, fallback providers | Ollama-only until Gate 4 + ADR-0006 sign-off; keep Ollama mandatory fallback | Allowed providers & classifications, redaction approver, quotas/rate limits, fallback requirement | [ADR-0006](docs/adr/0006-model-provider-abstraction.md), [ADR-0010](docs/adr/0010-remote-model-providers.md) | Yes for any remote provider | DECIDED — local Ollama only; remote providers not permitted |
-| D6 | Storage / scale-out | Dedicated vector DB threshold, replica stale-read tolerance, object-storage classification/egress, remote-provider policy | Keep local FAISS / single Postgres / named volumes; no scale-out until gates pass | Confirm/replace Gate 1–4 thresholds; stale-read policy; data/egress policy; ops owners | [ADR-0004](docs/adr/0004-vector-storage.md), [ADR-0007](docs/adr/0007-dedicated-vector-search.md), [ADR-0008](docs/adr/0008-read-replicas.md), [ADR-0009](docs/adr/0009-object-storage.md), [ADR-0010](docs/adr/0010-remote-model-providers.md) | Yes for any scale-out flip | OPEN |
-| D7 | Data protection | Retention values (currently PROPOSED), legal-hold owner, secret manager, TLS/termination, backup encryption | Approve (or replace) PROPOSED retention, managed secret store, TLS at edge and to Postgres, encrypted backups | Retention approvers per category, legal owner, secret manager + rotation/break-glass, TLS owner, key manager | No ADR — [DATA_PROTECTION.md](docs/DATA_PROTECTION.md), [RETENTION.md](docs/RETENTION.md) | Yes — production hardening | OPEN |
-| D8 | Background jobs | Broker choice, job volume/SLO, delivery guarantees, dead-letter owner/retention | Keep in-process job boundary; choose broker only after volume/SLO inputs; at-least-once + idempotency + dead letter | Broker/service policy, volumes & latency targets, delivery guarantee, dead-letter owner/retention, payload data class | [ADR-0005](docs/adr/0005-background-jobs.md) | Yes for durable jobs | OPEN |
+| D6 | Storage / scale-out | Dedicated vector DB threshold, replica stale-read tolerance, object-storage classification/egress, remote-provider policy | Keep local FAISS / single Postgres / named volumes; no scale-out until gates pass | Confirm/replace Gate 1–4 thresholds; stale-read policy; data/egress policy; ops owners | [ADR-0004](docs/adr/0004-vector-storage.md), [ADR-0007](docs/adr/0007-dedicated-vector-search.md), [ADR-0008](docs/adr/0008-read-replicas.md), [ADR-0009](docs/adr/0009-object-storage.md), [ADR-0010](docs/adr/0010-remote-model-providers.md) | No scale-out flip in v1 | DECIDED — Option A accepted 2026-11-27: no scale-out for v1; gates stay PROPOSED |
+| D7 | Data protection | Retention values (PROPOSED at review; approved 2026-11-27), legal-hold owner, secret manager, TLS/termination, backup encryption | Approve (or replace) PROPOSED retention, managed secret store, TLS at edge and to Postgres, encrypted backups | Retention approvers per category, legal owner, secret manager + rotation/break-glass, TLS owner, key manager | No ADR — [DATA_PROTECTION.md](docs/DATA_PROTECTION.md), [RETENTION.md](docs/RETENTION.md) | Implementation pending | DECIDED — Option A accepted 2026-11-27; PROPOSED retention values approved |
+| D8 | Background jobs | Broker choice, job volume/SLO, delivery guarantees, dead-letter owner/retention | Keep in-process job boundary; choose broker only after volume/SLO inputs; at-least-once + idempotency + dead letter | Broker/service policy, volumes & latency targets, delivery guarantee, dead-letter owner/retention, payload data class | [ADR-0005](docs/adr/0005-background-jobs.md) | No broker in v1 | DECIDED — Option A accepted 2026-11-27: in-process boundary; broker after volume/SLO inputs |
 
-### 2.1 Recorded decisions (2026-11-26, repository owner)
+### 2.1 Recorded decisions (2026-11-26 and 2026-11-27, repository owner)
 
 | ID | Decision | Consequence |
 |---|---|---|
@@ -67,12 +74,16 @@ Production is not enabled by flipping a single flag: each flip below has mandato
 | D3 | Single-tenant for v1; multi-tenancy out of scope. | `TENANT_ISOLATION_ENFORCED` stays `false`; migration `0004` and `tenancy.py` remain inert seams. No tenant/property scoping is claimed. |
 | D4 | Keep all capacity/SLO targets PROPOSED; approve no numbers yet. | No SLO is monitored as an agreed target; capacity docs keep their "not measured" disclaimers. |
 | D5 | Local Ollama only; remote model providers not permitted. | `LLM_PROVIDER=ollama` remains the only accepted value; ADR-0006/0010 stay gated. |
-
-D6 (storage/scale-out), D7 (data protection/secret handling), and D8 (durable jobs) remain OPEN.
+| D6 | No scale-out for v1: local FAISS (atomic swap + lock), single Postgres primary, named Docker volumes, Ollama (recommended Option A accepted 2026-11-27). | Gate 0 is open and no evidence of need exists; the offline retrieval proxy is not real-embedding evidence. Gate thresholds stay PROPOSED. Any future flip requires Gate 0 + relevant Gate 1–4 evidence and a new/superseding ADR. |
+| D7 | Approve the PROPOSED retention values and require a managed secret store, TLS at the edge/ingress and to Postgres (`sslmode=verify-full` with trusted CA), and encrypted backups (recommended Option A accepted 2026-11-27). | Approved POLICY values: `analytics_raw=1095 days`, `feedback=180 days`, `audit=365 days`, `sessions=30 days`, `derived_indexes=rebuild-only`. Implementation is NOT done — no secret manager/TLS/backup encryption, legal-hold workflow, deletion job, or ingestion timestamp column yet. Concrete vendor/key/owner placeholders remain implementation inputs. |
+| D8 | Keep the in-process job boundary for v1; select a broker only after volume/SLO inputs (recommended Option A accepted 2026-11-27). | No broker service now. A future durable worker must provide at-least-once delivery + idempotency keys + bounded backoff + dead-letter handling while preserving D2/D3 scope and provenance. |
 
 ## 3. Detailed decisions
 
-Options are ordered with the recommendation first. Sign-off lines are placeholders for a human.
+Options are ordered with the recommendation first. D1–D5 were decided on 2026-11-26; D6–D8
+were decided on 2026-11-27. For D6–D8 the accepted Option A is marked below and the other options
+are retained as context only (not chosen). Their sign-off placeholders are replaced by recorded
+decision lines; earlier sign-off lines are kept for provenance.
 
 ### D1 — Identity (ADR-0001)
 
@@ -165,62 +176,81 @@ fallback is mandatory.
 
 ### D6 — Storage / scale-out (ADR-0004/0007/0008/0009/0010, DECISION_GATES.md)
 
-- **Option A — Recommended: no scale-out.** Keep local FAISS (atomic swap + lock), a single Postgres
-  primary, named Docker volumes, and Ollama. Gate 0 is open for every option; no evidence of need
-  exists and the offline retrieval proxy is not a real-embedding result.
-- **Option B — Dedicated vector search after Gate 0 + all Gate 1**, with a superseding ADR to
-  ADR-0004; confirm/replace G1 thresholds and verify score direction and citation equivalence.
-- **Option C — Read replica after Gate 0 + Gate 2**, with a new ADR and an approved stale-read
-  policy (`<STALE_READ_POLICY>`); replica is not a backup.
-- **Option D — Object storage after Gate 0 + Gate 3**, with a new ADR, approved classifications,
-  encryption, retention, deletion and egress rules, and a passing restore drill. Remote-provider
-  policy follows D5 and Gate 4.
+- **Option A — ACCEPTED 2026-11-27 (recommended, chosen): no scale-out.** Keep local FAISS
+  (atomic swap + lock), a single Postgres primary, named Docker volumes, and Ollama. Gate 0 is
+  open for every option; no evidence of need exists and the offline retrieval proxy is not a
+  real-embedding result.
+- **Option B — Dedicated vector search after Gate 0 + all Gate 1 (not chosen).** Would require a
+  superseding ADR to ADR-0004; confirm/replace G1 thresholds and verify score direction and
+  citation equivalence.
+- **Option C — Read replica after Gate 0 + Gate 2 (not chosen).** Would require a new ADR and an
+  approved stale-read policy (`<STALE_READ_POLICY>`); a replica is not a backup.
+- **Option D — Object storage after Gate 0 + Gate 3 (not chosen).** Would require a new ADR,
+  approved classifications, encryption, retention, deletion and egress rules, and a passing
+  restore drill. Remote-provider policy follows D5 and Gate 4.
 
-Confirm/replace every PROPOSED threshold in Gates 1–4 and name the ops owner for credentials,
-backup/restore, and cost.
+Implementation inputs (not blocking the recorded decision): confirm/replace every PROPOSED
+threshold in Gates 1–4 and name the ops owner for credentials, backup/restore, and cost.
 
-**Sign-off:** Owner `<NAME>` / Date `<YYYY-MM-DD>` / Decision `________________`
+**Recorded decision:** repository owner (recommended actions accepted 2026-11-27) — Option A
+accepted: no scale-out for v1. Gate 0 is open; any future flip requires Gate 0 + relevant Gate 1–4
+evidence and a new/superseding ADR. All gate thresholds remain PROPOSED.
 
 ### D7 — Data protection (DATA_PROTECTION.md, RETENTION.md)
 
-- **Option A — Recommended: approve or replace the PROPOSED retention values, choose a managed
-  secret store, require TLS, and encrypt backups.** PROPOSED values to approve/replace:
+- **Option A — ACCEPTED 2026-11-27 (recommended, chosen): approve the PROPOSED retention values,
+  require a managed secret store, TLS, and encrypted backups.** Approved values:
   `analytics_raw=1095 days`, `feedback=180 days`, `audit=365 days`, `sessions=30 days`,
-  `derived_indexes=rebuild-only`. Secret manager + injection and rotation/break-glass owner:
-  `<SECRET_MANAGER>`, `<SECRET_OWNER>`; TLS termination: edge/ingress for clients plus verified
-  Postgres TLS (`sslmode=verify-full` with trusted CA `<CA_BUNDLE>`); backup-encryption key IDs and
-  rotation `<KEY_IDS>`; legal-hold approver `<LEGAL_OWNER>` and hold-record location.
-- **Option B — Keep proposals unsigned and defer to post-v1.0.** Blocks production hardening; not
-  acceptable.
+  `derived_indexes=rebuild-only`. Implementation inputs: secret manager + injection and
+  rotation/break-glass owner `<SECRET_MANAGER>`, `<SECRET_OWNER>`; TLS termination at edge/ingress
+  for clients plus verified Postgres TLS (`sslmode=verify-full` with trusted CA `<CA_BUNDLE>`);
+  backup-encryption key IDs and rotation `<KEY_IDS>`; legal-hold approver `<LEGAL_OWNER>` and
+  hold-record location.
+- **Option B — Keep proposals unsigned and defer to post-v1.0 (not chosen).** Would block
+  production hardening.
 - **Option C — Minimal subset first (managed secrets + TLS + backup encryption), retention/legal
-  hold by a dated exception.** Only with explicit written risk acceptance and a named owner.
+  hold by a dated exception (not chosen).** Would require explicit written risk acceptance and a
+  named owner.
 
-Confirm which categories are hold-eligible, whether a stable feedback salt (`FEEDBACK_SESSION_SALT`)
-is required, and the deletion-job/ingestion-column owner.
+Implementation inputs (not blocking the recorded decision): which categories are hold-eligible,
+whether a stable feedback salt (`FEEDBACK_SESSION_SALT`) is required, and the deletion-job/
+ingestion-column owner.
 
-**Sign-off:** Owner `<NAME>` / Date `<YYYY-MM-DD>` / Decision `________________`
+**Recorded decision:** repository owner (recommended actions accepted 2026-11-27) — Option A
+accepted; retention values above approved as POLICY. Production requires a managed secret store,
+TLS at the edge/ingress and Postgres `sslmode=verify-full` with a trusted CA, and encrypted
+backups. Implementation is NOT done (no secret manager/TLS/backup encryption, legal-hold workflow,
+deletion job, or ingestion timestamp column yet); vendor/key/owner placeholders remain inputs.
 
 ### D8 — Background jobs (ADR-0005)
 
-- **Option A — Recommended: keep the in-process job boundary now; select the broker only after
-  volume/SLO inputs.** Then add a durable worker with at-least-once delivery + idempotency keys +
-  bounded backoff + dead-letter handling; keep provenance and D2/D3 scope on every job.
-- **Option B — Introduce a broker immediately** (`<BROKER>` / `<BROKER_SERVICE>`), accepting a new
-  service, credentials, monitoring, and runbooks; requires an ops-policy decision.
-- **Option C — Postgres-backed job table with polling** using the existing primary; viable and
-  lower-footprint, but needs explicit concurrency/idempotency design.
-- **Option D — In-process permanently.** Rejected: restarts lose work and Phase 5 scheduled reports
-  and connectors depend on durable jobs.
+- **Option A — ACCEPTED 2026-11-27 (recommended, chosen): keep the in-process job boundary now;
+  select the broker only after volume/SLO inputs.** Then add a durable worker with at-least-once
+  delivery + idempotency keys + bounded backoff + dead-letter handling; keep provenance and D2/D3
+  scope on every job. No broker service is introduced for v1.
+- **Option B — Introduce a broker immediately (not chosen)** (`<BROKER>` / `<BROKER_SERVICE>`):
+  would accept a new service, credentials, monitoring, and runbooks, and requires an ops-policy
+  decision.
+- **Option C — Postgres-backed job table with polling (not chosen)** using the existing primary;
+  viable and lower-footprint, but needs explicit concurrency/idempotency design.
+- **Option D — In-process permanently (not chosen).** Rejected: restarts lose work and Phase 5
+  scheduled reports and connectors depend on durable jobs.
 
-Confirm import/index/notification/report volumes, acceptable job latency, delivery guarantee,
-dead-letter owner and retention, and whether job payloads may contain tenant or personal data.
+Implementation inputs (not blocking the recorded decision): import/index/notification/report
+volumes, acceptable job latency, delivery guarantee, dead-letter owner and retention, and whether
+job payloads may contain tenant or personal data.
 
-**Sign-off:** Owner `<NAME>` / Date `<YYYY-MM-DD>` / Decision `________________`
+**Recorded decision:** repository owner (recommended actions accepted 2026-11-27) — Option A
+accepted: in-process boundary for v1; no broker now. A future durable worker must provide
+at-least-once delivery + idempotency keys + bounded backoff + dead-letter handling while preserving
+D2/D3 scope and provenance; broker selection awaits volume/SLO inputs.
 
 ## 4. Enablement order
 
-Follow this order: P0 identity chain → hardening → evidence-gated retrieval/provider/scale-out →
-durable jobs. Flags marked **new** below already exist in `backend/config.py` but default to `false`
+All decisions are recorded, but implementation order, prerequisites and negative tests still
+apply — a recorded policy decision does not mean a control is implemented. Follow this order:
+P0 identity chain → hardening → evidence-gated retrieval/provider/scale-out → durable jobs. Flags
+marked **new** below already exist in `backend/config.py` but default to `false`
 (`AUTHORIZATION_ENFORCED`, `TENANT_ISOLATION_ENFORCED`); TLS/secret-manager/job flags are still to be
 designed. Do not flip a flag until its negative tests pass on a disposable stack.
 
@@ -272,15 +302,20 @@ designed. Do not flip a flag until its negative tests pass on a disposable stack
      behavioral invariants (safety gate, citations, sessions, atomic swap, failure propagation)
      unchanged; tested rollback to Ollama; provider score semantics verified.
 
-7. **After D6 + Gate 0 and the relevant gate — scale-out flips.** New Compose services, routing,
-   credentials, or buckets only via a superseding ADR.
+7. **Scale-out flips — none approved in v1 (D6, 2026-11-27).** Keep local FAISS (atomic swap +
+   lock), a single Postgres primary, named Docker volumes and Ollama; Gate 0 is open and no need
+   evidence exists. New Compose services, routing, credentials, or buckets are only possible under
+   a future superseding decision after Gate 0 and the relevant Gate 1–4 evidence is recorded; all
+   gate thresholds remain PROPOSED.
    - Negative tests: Gate 1 — identical citations and zero cross-tenant exposure, readiness fails
      on store outage; Gate 2 — charts and citations agree after routed reads, restore drill still
      passes on the primary, stale-read policy enforced; Gate 3 — data policy approved, candidate
      restore drill passes with verification. No flip without recorded evidence.
 
-8. **After D8 — durable jobs.** New settings (e.g. `JOB_BROKER_URL`, `JOB_WORKER_ENABLED`, dead-letter
-   retention — all new) and worker service; keep debouncing and atomic index updates in front.
+8. **Durable jobs — in-process boundary kept for v1 (D8, 2026-11-27).** No broker or worker service
+   now; a broker is selected only after volume/SLO inputs. When that future decision is made, add
+   settings (e.g. `JOB_BROKER_URL`, `JOB_WORKER_ENABLED`, dead-letter retention — all new) and a
+   worker service; keep debouncing and atomic index updates in front.
    - Negative tests: worker restart requeues `running` jobs; duplicate idempotency key does not
      create duplicate work; dead-letter replay only by explicit authorized action; bounded backoff
      and attempt cap; jobs preserve D2/D3 scope and provenance; no payload, personal data, or raw
@@ -304,4 +339,4 @@ designed. Do not flip a flag until its negative tests pass on a disposable stack
 - Ollama-only provider configuration surface; no provider integration, egress, or bill exists today.
 
 None of the above authorizes a production flag flip: every flip in section 4 still depends on its
-signed decision and negative tests.
+recorded decision, implementation prerequisites and negative tests.

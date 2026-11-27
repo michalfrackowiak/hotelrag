@@ -1,8 +1,8 @@
 # ADR-0005: Durable background jobs
 
-- **Status:** proposed — requires decision
+- **Status:** accepted for v1 — in-process job boundary; durable broker deferred until volume/SLO inputs (D8, 2026-11-27)
 - **Date:** 2026-11-25
-- **Deciders:** human owner required
+- **Deciders:** repository owner (recommended actions accepted 2026-11-27)
 - **Roadmap reference:** Phase 4, "Background work" (P1); Phase 5 connectors / scheduled reports
 
 ## Context
@@ -26,7 +26,9 @@ scheduled reports.
 
 ## Decision
 
-Proposed default: **incremental introduction of durable jobs.**
+**Option A — accepted for v1 (D8, 2026-11-27): keep the in-process job boundary now; select the
+broker only after volume/SLO inputs.** The other options below are retained as context and were
+not chosen. The plan for the future durable worker is unchanged.
 
 1. **Now (v0.2/v0.3):** keep work in-process where it is today, but define a
    small internal job boundary (named operations with parameters and a single
@@ -42,8 +44,8 @@ Proposed default: **incremental introduction of durable jobs.**
    scoping (ADR-0002/0003) on jobs as on interactive requests; a job must not
    bypass access control or write cross-tenant data.
 
-This is a proposed default; the durable-job infrastructure must not be selected
-or built until a human owner supplies the inputs below and signs off.
+The in-process boundary is in force for v1; durable-job infrastructure must not be selected or
+built until the volume/SLO inputs below exist and a new/superseding decision is recorded.
 
 ## Consequences
 

@@ -230,7 +230,7 @@ empty until a run exists; no values are pre-filled here.
 | Cache hit rate, entries, evictions, invalidations from `/metrics` | `/metrics` and `/api/v1/metrics` are exposed by `backend/main.py`; `cache.stats()` in a harness remains a labelled in-process source |
 | HTTP, readiness, model, retrieval and job counters from `/metrics` | `backend/observability.py` defines these signals and `backend/main.py` exposes them via `/metrics` and `/api/v1/metrics` |
 | Model latency/errors/estimated tokens and Ollama resource use | Needed to approve `/ask` budgets and cost policy |
-| Job enqueue/start/completion times, retries, dead letters, queue depth | Needed for ADR-0005 sign-off; process-local today |
+| Job enqueue/start/completion times, retries, dead letters, queue depth | Inputs for a future D8 broker decision; process-local today (ADR-0005 accepts the in-process boundary for v1) |
 | Host CPU/RAM/disk for `db`, `backend`, `ollama` | Required to attach results to agreed hardware |
 
 ## 5. After each run

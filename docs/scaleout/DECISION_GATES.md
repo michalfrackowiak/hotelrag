@@ -9,6 +9,12 @@
 >
 > **Roadmap reference:** Phase 4 "Scale-out options" (P2), Phase 4 "Capacity
 > validation" (P1), and section 9 "Delivery workflow and definition of done".
+>
+> **Decision note (D6, 2026-11-27):** no scale-out was approved for v1 — local
+> FAISS, a single Postgres primary, named Docker volumes and Ollama remain in
+> force. These gates and every threshold below stay **PROPOSED** and are
+> actionable only under a future superseding decision after Gate 0 and the
+> relevant Gate 1–4 evidence is recorded.
 
 Gates are pass/fail checks, not suggestions. A gate is passed only when the
 evidence exists, the value is recorded with its context (dataset version,
@@ -91,7 +97,8 @@ volumes remain the storage path until every gate passes. Current status:
 
 **Decision rule:** G4.1 and G4.5 are hard blockers even if performance gates
 pass; G4.2–G4.4 show benefit; G4.6–G4.7 must pass. `LLM_PROVIDER` currently
-accepts only `ollama`, and ADR-0006 is proposed, not accepted. Current status:
+accepts only `ollama`, and ADR-0006 is accepted for v1 as local Ollama only
+(D5, 2026-11-26). Current status:
 **NOT implemented — requires measurement + human sign-off.**
 
 ## Decision record template

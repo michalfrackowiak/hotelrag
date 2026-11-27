@@ -1,9 +1,13 @@
 # ADR-0007: Dedicated vector search
 
-- **Status:** proposed — requires decision
+- **Status:** proposed — not approved; no scale-out in v1 per D6 (2026-11-27)
 - **Date:** 2026-11-26
-- **Deciders:** human owner required
+- **Deciders:** human owner required (for any future flip)
 - **Roadmap reference:** Phase 4 "Scale-out options" (P2); Phase 5 extension candidates
+
+> **Decision note (D6, 2026-11-27):** no scale-out was approved for v1; local FAISS remains in
+> force. All gate thresholds below remain **PROPOSED** and are not approved numbers. A future flip
+> requires Gate 0 + Gate 1 evidence and a new/superseding ADR to ADR-0004.
 
 ## Context
 

@@ -1,12 +1,17 @@
 # Data protection: classification, minimization and secrets
 
-> **Status:** Proposed defaults — **human owner sign-off required**. The policy
-> values in `backend/data_protection.py` are declarations, not approved
-> production policy. See `docs/RETENTION.md` for the review/sign-off checklist.
+> **Status:** Policy APPROVED 2026-11-27 under D7 (recommended Option A accepted):
+> classification/redaction/export allowlists plus a managed secret store, TLS at
+> the edge/ingress for clients and Postgres `sslmode=verify-full` with a trusted
+> CA, and encrypted backups. Implementation is still pending — no secret-manager
+> integration, TLS configuration, backup encryption, deletion job, legal-hold
+> workflow, ingestion timestamp column, or named key/owner assignments yet. See
+> `docs/RETENTION.md` for the approved retention values and remaining checklist.
 >
-> **Roadmap reference:** Phase 4 P0 "Data protection" (v1.0). Tenant isolation
-> (ADR-0003) and authorization (ADR-0002) are still pending, so the controls
-> below describe the target state, not a completed isolation guarantee.
+> **Roadmap reference:** Phase 4 P0 "Data protection" (v1.0). ADR-0002's matrix
+> is approved (enforcement deferred until D1) and ADR-0003's single-tenant scope
+> is decided (multi-tenancy out of scope), so the controls below describe the
+> target state, not a completed isolation guarantee.
 
 `backend/data_protection.py` is the single machine-readable source of truth for
 field classification, export allowlists and redaction strategies. It is
@@ -90,8 +95,9 @@ adds an explicit registry entry.
    `metric:revenue` / `metric:adr` semantic classes are the exportable forms.
 7. No personal data in tests, fixtures, evaluation sets or commits. The golden
    CSV uses synthetic hotels/countries only.
-8. Never cache or export one user's authorization decision for another; tenant
-   scoping is a pending ADR-0003 requirement.
+8. Never cache or export one user's authorization decision for another; ADR-0003
+   decided single-tenant scope for v1, and this rule still holds if multi-tenancy
+   is later approved.
 
 ## PII handling
 
@@ -104,7 +110,8 @@ adds an explicit registry entry.
   exported.
 - Feedback supports explicit `redact` (withdraw comment, keep linkage) and hard
   `delete` (remove the record) operations. The `X-User-ID` gate is a privacy
-  safeguard, **not authentication** (ADR-0002 pending).
+  safeguard, **not authentication** (ADR-0002 matrix approved; enforcement
+   deferred until D1).
 - Salted hashes in `abuse.py` and `feedback.py` use per-process salts. They are
   correlation-only and are not stable across restarts; a stable deployment salt
   must be injected from a secret manager before cross-restart correlation is
@@ -125,9 +132,10 @@ adds an explicit registry entry.
 - Any ad-hoc record crossing a trust boundary (download, external review,
   third-party provider) must be passed through `redact_record()` first; unknown
   keys are dropped automatically.
-- Exports must be scoped to the caller's authorized tenant once ADR-0003 is
-  decided. Until authorization and tenant scoping are implemented (ADR-0002 /
-  ADR-0003 pending), do not expose row-level exports outside local development.
+- Exports must stay consistent with ADR-0003's single-tenant scope (multi-tenancy
+  out of scope for v1). Until authorization enforcement and tenant scoping are
+  implemented (ADR-0002 matrix approved but enforcement deferred until D1), do
+  not expose row-level exports outside local development.
 
 ## Transport and backup encryption requirements
 
@@ -176,11 +184,11 @@ and similar) is reported as a placeholder. `DATABASE_PASSWORD` is required;
 | Backup-encryption key / passphrase | Managed secret store (if external encryption is chosen) | Not a setting today; required by the backup encryption decision above. |
 | Future provider API keys | Managed secret store (only if a managed LLM provider is approved) | None exist while ADR-0006 allows only local Ollama. |
 
-**Human decision required:** choose the secret manager and injection mechanism
-(Compose secrets, Kubernetes secrets, Vault, cloud secret manager), define
-rotation cadence and break-glass access, decide whether a stable feedback salt
-is needed, name the owner, and record the sign-off date. This module does not
-integrate with any secret manager.
+**Implementation inputs (policy approved under D7):** choose the secret manager
+and injection mechanism (Compose secrets, Kubernetes secrets, Vault, cloud
+secret manager), define rotation cadence and break-glass access, decide whether
+a stable feedback salt is needed, and name the owners. This module does not
+integrate with any secret manager; none of this is implemented yet.
 
 ## Explicitly NOT implemented in code
 
@@ -189,7 +197,8 @@ integrate with any secret manager.
 - Secret-manager client, rotation, auditing of secret access or injection.
 - Automated retention/deletion jobs and legal-hold enforcement (see
   `docs/RETENTION.md`).
-- Authorization, RBAC (ADR-0002) and tenant scoping of exports/caches/indexes
-  (ADR-0003). Both are pending decisions.
+- Authorization enforcement/RBAC (ADR-0002 matrix approved, enforcement deferred
+  until D1) and tenant scoping of exports/caches/indexes (ADR-0003 single-tenant
+  decided, multi-tenancy out of scope). Neither is enforced today.
 - Any modification to live application call sites: this module only declares
   policy and exposes helpers; wiring is a separate change.

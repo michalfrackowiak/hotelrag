@@ -29,8 +29,9 @@ or authorization, and they never appear in analytics calculations.
 Ownership is keyed by the optional `X-User-ID` request header, normalized by
 trimming whitespace and defaulting to `anonymous` (maximum 128 characters).
 This is the same placeholder used for saved views, abuse controls and audit
-events while ADR-0002 awaits sign-off: **the header is client-supplied and can
-be spoofed**. It is not a security boundary.
+events while authorization enforcement is deferred until verified identity
+(D1): **the header is client-supplied and can be spoofed**. It is not a security
+boundary.
 
 - `GET /conversations` lists **only** the caller's own conversations, newest
   activity first. Other callers' conversations are never listed, even by id.

@@ -1,9 +1,13 @@
 # ADR-0008: Read replicas
 
-- **Status:** proposed — requires decision
+- **Status:** proposed — not approved; no scale-out in v1 per D6 (2026-11-27)
 - **Date:** 2026-11-26
-- **Deciders:** human owner required
+- **Deciders:** human owner required (for any future flip)
 - **Roadmap reference:** Phase 4 "Scale-out options" (P2), "Capacity validation" (P1)
+
+> **Decision note (D6, 2026-11-27):** no scale-out was approved for v1; a single Postgres primary
+> remains in force. All gate thresholds below remain **PROPOSED** and are not approved numbers. A
+> future flip requires Gate 0 + Gate 2 evidence and a new/superseding ADR.
 
 ## Context
 
@@ -41,8 +45,11 @@ technology, cloud provider, hardware size, or routing policy is decided here.
   disagree unless dataset version/filters are checked after routing.
 - A replica is not a backup. Restore drills on the primary remain required by
   `docs/resilience/backup-and-restore.md`.
-- Authorization/tenant scoping (ADR-0002/0003 are unsigned) must hold on every
-  routed read; a replica must not bypass access control.
+- Authorization/tenant scoping must hold on every routed read; a replica must
+  not bypass access control. ADR-0002's matrix is approved but enforcement is
+  opt-in and off by default until verified identity (D1), and ADR-0003 decided
+  single-tenant v1 — a replica flip would still require routing every read
+  through the same guards.
 
 ## Re-evaluation trigger
 

@@ -111,10 +111,10 @@ hermetic on its own.
 The scope is derived from the **provisional, client-supplied `X-User-ID`
 header**, exactly as saved views do, and defaults to `anonymous`. This is *not
 authentication* and *not* verified tenancy: it only prevents accidental
-cross-scope reuse. ADR-0002 (authorization) and
-[ADR-0003](adr/0003-tenant-isolation.md) (tenant isolation) are still awaiting
-human sign-off. When verified identity lands, replace the header with validated
-claims and keep the scoped-key and deny-by-default invalidation behavior.
+cross-scope reuse. ADR-0002's role matrix is approved but enforcement is opt-in
+and off by default until verified identity (D1); ADR-0003 decided single-tenant
+v1. When verified identity lands, replace the header with validated claims and
+keep the scoped-key and deny-by-default invalidation behavior.
 No authorization decision, role check, feedback record, chat session or `/ask`
 answer is ever stored in this cache.
 

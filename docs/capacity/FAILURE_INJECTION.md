@@ -115,10 +115,10 @@ connect timeouts instead of assuming a number.
 
 ## 4. Worker / job failure and dead-letter
 
-- [ ] **Current state:** ADR-0005 is **proposed — sign-off pending**; there is no
-      worker service in `docker-compose.yml` and `backend/jobs.py` provides an
-      in-memory queue/runner foundation only. These exercises test the
-      foundation, **not** a deployed broker.
+- [ ] **Current state:** ADR-0005 is **accepted for v1 as the in-process boundary**
+      (D8, 2026-11-27); there is no worker service in `docker-compose.yml` and
+      `backend/jobs.py` provides an in-memory queue/runner foundation only. These
+      exercises test the foundation, **not** a deployed broker.
 - [ ] Inject a handler failure in a harness with `JobQueue`/`JobRunner`: register
       a handler that raises for a synthetic `import`/`index`/`report` payload and
       drive `run_once()` with an injected clock.
@@ -141,8 +141,9 @@ connect timeouts instead of assuming a number.
       job was triggered by an HTTP request) and `[correlation_id=...]` for
       listener-triggered rebuilds. Dead-letter replay must be an explicit
       administrator action once identity/roles are signed off (ADR-0002).
-- [ ] Record retry/dead-letter rates and ownership; all thresholds are
-      **PROPOSED** and require the ADR-0005 owner's sign-off.
+- [ ] Record retry/dead-letter rates and ownership; all thresholds remain
+      **PROPOSED**. ADR-0005 is accepted for v1 as the in-process job boundary
+      (D8, 2026-11-27); any move to a durable broker needs a new/superseding ADR.
 
 ## 5. Rate-limit and quota behaviour
 

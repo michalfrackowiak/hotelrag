@@ -8,7 +8,7 @@ This project is an interactive system that processes hotel booking data, generat
 
 ## Project planning
 
-See the [Product and Engineering Roadmap](ROADMAP.md) for prioritized releases, planned features, extensions, improvements, success metrics, and delivery criteria. All 53 roadmap items are implemented and verified (lint, formatting, type checks and 635 passing tests). Production gates that still need a named owner's decision are tracked in [DECISIONS.md](DECISIONS.md); five gates were decided on 2026-11-26 and three remain OPEN. The architecture records are in [docs/adr](docs/adr/README.md).
+See the [Product and Engineering Roadmap](ROADMAP.md) for prioritized releases, planned features, extensions, improvements, success metrics, and delivery criteria. All 53 roadmap items are implemented and verified (lint, formatting, type checks and 635 passing tests). Production gates are tracked in [DECISIONS.md](DECISIONS.md); all eight owner decisions are recorded (five on 2026-11-26, three on 2026-11-27). A recorded policy decision does not mean the control is implemented — see the implementation prerequisites and negative tests in DECISIONS.md. The architecture records are in [docs/adr](docs/adr/README.md).
 
 ## Features
 

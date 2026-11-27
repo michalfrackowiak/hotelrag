@@ -51,7 +51,7 @@ triggers; no vector database service or credentials exist in Compose.
 - Index rebuild time or resident index size grows beyond what one in-process
   index can refresh within the agreed maintenance window.
 - Concurrency or tenant-isolation requirements make a single shared index
-  unsafe (ADR-0003 is not signed off, so tenant scoping is unresolved).
+  unsafe (ADR-0003 decided single-tenant for v1; multi-tenancy is out of scope).
 - Real-embedding evaluation shows retrieval below the roadmap targets and
   metadata filtering / hybrid scoring cannot close the gap.
 
