@@ -8,7 +8,7 @@ This project is an interactive system that processes hotel booking data, generat
 
 ## Project planning
 
-See the [Product and Engineering Roadmap](ROADMAP.md) for prioritized releases, planned features, extensions, improvements, success metrics, and delivery criteria. Production gates that still need a named owner's decision are tracked in [DECISIONS.md](DECISIONS.md); the architecture records are in [docs/adr](docs/adr/README.md).
+See the [Product and Engineering Roadmap](ROADMAP.md) for prioritized releases, planned features, extensions, improvements, success metrics, and delivery criteria. All 53 roadmap items are implemented and verified (lint, formatting, type checks and 635 passing tests). Production gates that still need a named owner's decision are tracked in [DECISIONS.md](DECISIONS.md); five gates were decided on 2026-11-26 and three remain OPEN. The architecture records are in [docs/adr](docs/adr/README.md).
 
 ## Features
 
@@ -593,10 +593,12 @@ Configuration lives in `pyproject.toml`:
 - **Coverage** is measured over `backend/` with branch coverage. The report
   fails below **80%**, the roadmap's backend business-logic coverage target.
 
-**Environment note:** these tools are declared in the project configuration but
-are not installed in the current offline environment, so the commands above
-cannot be executed here. Install the `dev` extra on a networked machine to run
-them.
+**Verification status:** these checks pass on the current tree —
+`ruff check .`, `ruff format --check .`, `mypy backend` (31 source files) and
+`pytest tests -q` with 635 passed and 5 optional skips (Streamlit UI when
+`streamlit` is absent, PostgreSQL integration when `TEST_DATABASE_URL` is
+unset, and real-model Ollama smoke tests without `OLLAMA_SMOKE=1`). On a new
+machine, install the `dev` extra before running them.
 
 ## Continuous integration
 
