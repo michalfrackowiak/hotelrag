@@ -65,6 +65,16 @@ def test_exportable_columns_excludes_sensitive_and_pii() -> None:
         assert policy.classify(name).exportable is False
 
 
+def test_export_columns_intersect_with_caller_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    analytical = ("revenue", "hotel", "adr", "country", "unreviewed_column")
+    assert policy.export_columns(analytical) == ("hotel", "country")
+
+    # The allowlist is resolved per call: a registry/allowlist change immediately
+    # changes what row-level consumers may project.
+    monkeypatch.setattr(policy, "exportable_columns", lambda: ("hotel", "adr", "country"))
+    assert policy.export_columns(analytical) == ("hotel", "adr", "country")
+
+
 def test_classify_unknown_field_fails_closed() -> None:
     entry = policy.classify("a_new_unreviewed_column")
     assert entry.classification == policy.SENSITIVE
@@ -232,8 +242,10 @@ def test_protection_docs_declare_proposed_status_and_infrastructure_gaps() -> No
     for name, path in paths.items():
         assert path.is_file(), f"missing {name} doc"
         text = path.read_text(encoding="utf-8")
-        assert "PROPOSED" in text or "Proposed" in text
-        assert "sign-off" in text
+        # D7 policy values are approved; their implementation status is still
+        # explicitly open in the docs.
+        assert any(marker in text for marker in ("APPROVED", "PROPOSED", "Proposed"))
+        assert "owner" in text  # policy has a recorded decision owner
     protection = paths["protection"].read_text(encoding="utf-8")
     assert "NOT implemented in code" in protection
     for token in ("TLS", "secret manager", "pg_dump", "exportable_columns"):

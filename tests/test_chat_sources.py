@@ -12,6 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import chat_sources
+import data_protection
 import pandas as pd
 import pytest
 from fastapi import HTTPException
@@ -77,16 +78,64 @@ def test_source_payload_uses_bounded_sample_and_allowlisted_columns() -> None:
     assert payload["count"] == 500
     assert payload["limit"] == 7
     assert payload["offset"] == 3
-    assert payload["columns"] == list(repository.ANALYTICAL_COLUMNS)
+    assert payload["columns"] == list(chat_sources.allowed_source_columns())
+    assert "adr" not in payload["columns"]
+    assert "revenue" not in payload["columns"]
     assert "id" not in payload["columns"]
     assert "arrival_date_day_of_month" not in payload["columns"]
     assert captured["sample"] == (
         request.filters,
         7,
         3,
-        list(repository.ANALYTICAL_COLUMNS),
+        list(chat_sources.allowed_source_columns()),
     )
     assert captured["count_filters"] is request.filters
+
+
+def test_source_columns_are_derived_from_the_policy() -> None:
+    assert chat_sources.allowed_source_columns() == data_protection.export_columns(
+        repository.ANALYTICAL_COLUMNS
+    )
+    for name in ("adr", "revenue", "id", "arrival_date_day_of_month"):
+        assert name not in chat_sources.allowed_source_columns()
+
+
+def test_sensitive_sample_values_are_dropped_before_the_response() -> None:
+    """Even an injectable sample that returns raw money cannot leak it."""
+
+    def _sample(filters, **kwargs):
+        return pd.DataFrame(
+            [{"hotel": "City Hotel", "adr": 123.45, "revenue": 999.0, "country": "GBR"}]
+        )
+
+    payload = chat_sources.build_source_payload(
+        chat_sources.SourceInspectRequest(), _sample, lambda filters: 1
+    )
+
+    assert payload["rows"] == [{"hotel": "City Hotel", "country": "GBR"}]
+    assert "adr" not in payload["columns"] and "revenue" not in payload["columns"]
+
+
+def test_changed_policy_changes_source_columns_and_rounds_reviewed_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A registry change takes effect on every payload, without a code edit."""
+    allowed = tuple(name for name in data_protection.exportable_columns() if name != "country")
+    monkeypatch.setattr(data_protection, "exportable_columns", lambda: (*allowed, "adr"))
+
+    assert "country" not in chat_sources.allowed_source_columns()
+    assert "adr" in chat_sources.allowed_source_columns()
+
+    def _sample(filters, **kwargs):
+        return pd.DataFrame([{"hotel": "City Hotel", "adr": 123.45, "country": "GBR"}])
+
+    payload = chat_sources.build_source_payload(
+        chat_sources.SourceInspectRequest(), _sample, lambda filters: 1
+    )
+
+    assert payload["columns"] == list(chat_sources.allowed_source_columns())
+    assert "country" not in payload["rows"][0]
+    assert payload["rows"][0]["adr"] == 120  # rounded by the policy, never raw
 
 
 def test_repository_sample_select_propagates_filters_and_bounds() -> None:

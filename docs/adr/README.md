@@ -16,7 +16,7 @@ new ADR (or update an existing one with a superseding record) first.
 | [0001](0001-authentication.md) | Authentication / OIDC-OAuth2 integration | proposed — deferred (2026-11-26); `AUTH_ENABLED=false` | Yes — `AUTH_ENABLED=true` |
 | [0002](0002-authorization-and-roles.md) | Authorization and roles (viewer / analyst / admin) | matrix accepted / enforcement deferred | Yes — enforcement gated on D1 (matrix approved) |
 | [0003](0003-tenant-isolation.md) | Tenant isolation and scoping | accepted single-tenant (multi-tenancy out of scope) | No — multi-tenancy out of scope for v1 |
-| [0004](0004-vector-storage.md) | Vector storage (local FAISS vs dedicated vector DB) | accepted for v0.2/v0.3, re-evaluation trigger | No (revisit when triggered) |
+| [0004](0004-vector-storage.md) | Vector storage (local FAISS vs dedicated vector DB) | accepted for v1 — local FAISS, no scale-out (D6), re-evaluation trigger | No (revisit when triggered) |
 | [0005](0005-background-jobs.md) | Durable background jobs | accepted for v1 — in-process job boundary; durable broker deferred until volume/SLO inputs (D8, 2026-11-27) | No — no broker service approved under D8; any future durable-job change needs volume/SLO inputs and a new/superseding ADR |
 | [0006](0006-model-provider-abstraction.md) | Model-provider abstraction | accepted for v1 — local Ollama only | No — remote providers not permitted |
 | [0007](0007-dedicated-vector-search.md) | Dedicated vector search | proposed — not approved; no scale-out in v1 per D6 (2026-11-27) | No — no flip approved under D6; any future flip needs Gate evidence + a superseding ADR |
@@ -30,6 +30,9 @@ new ADR (or update an existing one with a superseding record) first.
   but a named human owner must sign off before it is implemented. Do not start
   code changes in that area until the sign-off and the listed human inputs are
   recorded in the ADR.
+- **proposed — not approved:** The recommendation is recorded but no flip is
+  approved; for scale-out/remote providers, D6/D5 require gate evidence and a
+  superseding ADR before implementation.
 - **accepted:** The decision is in force for the stated release range. Changes
   that reverse it require a new, superseding ADR.
 - **superseded:** A later ADR replaces this one. The old record is kept for

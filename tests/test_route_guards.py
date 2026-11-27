@@ -66,9 +66,7 @@ def _install(context: identity.IdentityContext, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(identity, "_verifier", _FakeVerifier(context))
 
 
-def _assert_error(
-    response: object, status: int, code: str, detail: str
-) -> None:
+def _assert_error(response: object, status: int, code: str, detail: str) -> None:
     """Check the unified ErrorResponse shape with no raw input echoed back."""
     assert response.status_code == status  # type: ignore[attr-defined]
     body = response.json()  # type: ignore[attr-defined]
@@ -131,9 +129,7 @@ def test_authorization_flag_fails_closed_without_identity(
     monkeypatch.setattr(config.settings, "authorization_enforced", True)
     monkeypatch.setattr(config.settings, "auth_enabled", True)
     # No verifier is installed: the scaffold's JWKSVerifier rejects every token.
-    _assert_error(
-        client.get(f"{_API}/views"), 401, "unauthorized", identity.MISSING_BEARER_DETAIL
-    )
+    _assert_error(client.get(f"{_API}/views"), 401, "unauthorized", identity.MISSING_BEARER_DETAIL)
     _assert_error(
         client.get(f"{_API}/views", headers={"Authorization": "Bearer forged"}),
         401,
@@ -161,9 +157,7 @@ def test_verified_role_allows_only_its_permissions(
     monkeypatch.setattr(config.settings, "authorization_enforced", True)
     _install(_verified(("analyst",)), monkeypatch)
     assert (
-        client.post(
-            f"{_API}/views", json={"name": "Allowed"}, headers=_AUTH_HEADERS
-        ).status_code
+        client.post(f"{_API}/views", json={"name": "Allowed"}, headers=_AUTH_HEADERS).status_code
         == 200
     )
 
@@ -216,6 +210,33 @@ def test_spoofed_role_header_cannot_escalate_with_auth_enabled(
         ).status_code
         == 200
     )
+
+
+def test_provisional_role_header_cannot_escalate_when_enforcement_is_on(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AUTHORIZATION_ENFORCED=true with AUTH_ENABLED=false never trusts X-User-Role."""
+    monkeypatch.setattr(config.settings, "authorization_enforced", True)
+    monkeypatch.setattr(config.settings, "auth_enabled", False)
+    spoofed = {"X-User-Role": "administrator", "X-User-ID": "attacker"}
+
+    for method, path, body in (
+        ("GET", f"{_API}/feedback", None),
+        ("GET", f"{_API}/feedback/summary", None),
+        ("GET", f"{_API}/imports", None),
+        ("POST", f"{_API}/export", {}),
+        ("POST", f"{_API}/imports/imp-1/rollback", {}),
+        ("POST", f"{_API}/generate-data", None),
+    ):
+        response = (
+            client.get(path, headers=spoofed)
+            if method == "GET"
+            else client.post(path, json=body, headers=spoofed)
+        )
+        _assert_error(response, 403, "forbidden", "Insufficient role for this operation")
+
+    # Viewer-only reads are unaffected; the escalation path is what closes.
+    assert client.get(f"{_API}/views", headers=spoofed).status_code == 200
 
 
 # ---------------------------------------------------------------------------

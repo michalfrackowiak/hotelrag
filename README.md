@@ -8,7 +8,7 @@ This project is an interactive system that processes hotel booking data, generat
 
 ## Project planning
 
-See the [Product and Engineering Roadmap](ROADMAP.md) for prioritized releases, planned features, extensions, improvements, success metrics, and delivery criteria. All 53 roadmap items are implemented and verified (lint, formatting, type checks and 635 passing tests). Production gates are tracked in [DECISIONS.md](DECISIONS.md); all eight owner decisions are recorded (five on 2026-11-26, three on 2026-11-27). A recorded policy decision does not mean the control is implemented — see the implementation prerequisites and negative tests in DECISIONS.md. The architecture records are in [docs/adr](docs/adr/README.md).
+See the [Product and Engineering Roadmap](ROADMAP.md) for prioritized releases, planned features, extensions, improvements, success metrics, and delivery criteria. All 53 roadmap checklist items are **marked**, and the shipped scaffolding is covered by lint, formatting, type checks and 664 passing tests — but **Phase 4 controls are scaffolds/flags-off by owner decision (D1–D8)**: identity, RBAC/tenant enforcement, TLS/secrets, durable jobs, load tests and the 99.9% SLO are deferred, and quality/capacity numbers remain PROPOSED. Production gates are tracked in [DECISIONS.md](DECISIONS.md); all eight owner decisions are recorded (five on 2026-11-26, three on 2026-11-27). A recorded policy decision does not mean the control is implemented — see the implementation prerequisites and negative tests in DECISIONS.md. The architecture records are in [docs/adr](docs/adr/README.md).
 
 ## Features
 
@@ -249,7 +249,7 @@ with `API_PREFIX`; interactive OpenAPI docs are available at `/docs`).
 | Method | Endpoint | Description |
 |---|---|---|
 | `POST` | `/api/v1/ask` | Ask a question with `{"question": "...", "session_id": "..."}`; `session_id` is optional. |
-| `POST` | `/api/v1/analytics` | Generate the seven Plotly chart JSON strings. |
+| `POST` | `/api/v1/analytics` | Generate the seven Plotly chart JSON strings plus `kpi_summary`. |
 | `POST` | `/api/v1/generate-data` | Insert one generated booking record. |
 | `DELETE` | `/api/v1/sessions/{session_id}` | Delete one chat session: `{"deleted": true}`, or `404` if unknown. |
 | `POST` | `/api/v1/sessions/cleanup` | Remove all expired sessions: `{"removed": <count>}`. |
@@ -258,6 +258,14 @@ with `API_PREFIX`; interactive OpenAPI docs are available at `/docs`).
 | `GET` | `/api/v1/health/ready` | Readiness probe, same behavior as `/health`. |
 | `GET` | `/metrics`, `/api/v1/metrics` | In-process counters/histograms as Prometheus-style plain text (read-only). |
 | `GET` | `/observability/status`, `/api/v1/observability/status` | Enabled signals plus current `request_id` / `trace_id` for correlation. |
+| `GET` | `/api/v1/auth/me` | Safe identity context (anonymous while `AUTH_ENABLED=false`). |
+| `POST` | `/api/v1/compare` | Compare a filtered slice across periods, hotels, countries or segments using the shared metric definitions. |
+| `POST` | `/api/v1/export` | Export a filtered CSV or self-contained HTML KPI report with provenance. Row-level `adr`/`revenue` are **not** exportable under the approved classification policy (D7). |
+| `POST` / `GET` | `/api/v1/imports/preview`, `/api/v1/imports`, `/api/v1/imports/{import_id}` | Preview, start and inspect CSV imports; `POST /api/v1/imports/{import_id}/rollback` reverts one import. |
+| `GET`, `POST`, `PUT`, `PATCH`, `DELETE` | `/api/v1/views`, `/api/v1/views/{view_id}` | Create/list, read, update and delete saved views; `PATCH /views/{view_id}/share` and `/views/{view_id}/duplicate` are also available. Provisional owner checks exist; verified ownership/RBAC enforcement is deferred (D1/D2). |
+| `GET`, `POST`, `PATCH`, `DELETE` | `/api/v1/conversations`, `/api/v1/conversations/{session_id}` | Create/list, read, rename and delete conversations. |
+| `GET`, `POST`, `PATCH`, `DELETE` | `/api/v1/feedback`, `/api/v1/feedback/{feedback_id}` | Submit/list feedback, read `/api/v1/feedback/summary`, redact (`PATCH /feedback/{feedback_id}/redact`) and delete. |
+| `POST` | `/api/v1/chat-sources` | Bounded row inspection behind a cited answer, using the analytical-column allowlist. |
 
 `/health/live` reports only that the process is running. `/health` and
 `/health/ready` probe the database and the RAG state: they return HTTP `200`
@@ -271,6 +279,20 @@ All errors use the same body: `{"detail": "...", "code": "...", "request_id": ".
 Every response also includes an `X-Request-ID` header carrying that same id, so
 errors can be matched to their `[request_id=...]` entries in the server logs (and
 successful requests can be correlated the same way).
+
+### Opt-in enforcement middleware
+
+`AUTHORIZATION_ENFORCED` and `TENANT_ISOLATION_ENFORCED` are **opt-in flags that
+default to `false`**. The middleware scaffold in `backend/main.py` plus
+`backend/route_guards.py` implements the approved role matrix when enabled, but
+no route is gated in v1: roles are not verifiable until identity lands (D1),
+object ownership checks are unwired (D2), and multi-tenancy is out of scope by
+decision (D3). The `X-User-Role` / `X-User-ID` headers are provisional
+development inputs, never an enforcement source once guards are on. See
+[docs/AUTHORIZATION.md](docs/AUTHORIZATION.md) and
+[docs/TENANT_ISOLATION.md](docs/TENANT_ISOLATION.md) for the intended contracts
+and [DECISIONS.md](DECISIONS.md) for the deferrals and negative tests required
+before any flip.
 
 ## Chat sessions
 
@@ -297,8 +319,10 @@ question in the same conversation. A session only ever sees its own messages.
   **New chat** button that clears local history and best-effort deletes the old
   server-side session.
 
-Sessions live only in the backend process and are cleared on restart; no database
-is involved.
+By default sessions live only in the backend process and are cleared on restart;
+no database is involved. **Optional file persistence** is opt-in via
+`CHAT_SESSION_PERSISTENCE_PATH` (unset by default): when it is set, sessions are
+written to that path and restored on restart.
 
 ## Answer citations
 
@@ -433,13 +457,14 @@ quota estimation caveat and the audit event schema.
 
 ## Authentication
 
-Authentication is an **opt-in scaffold** (`AUTH_ENABLED=false` by default) and
-ADR-0001 is still *proposed*. `GET /api/v1/auth/me` returns a safe identity
-context (anonymous while disabled); no other endpoint is gated, and the existing
-`X-User-ID` headers remain provisional and unverified. Token signature
-verification, MFA and IdP registration require a JWT-library decision and human
-sign-off. See [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) for configuration
-and the sign-off checklist.
+Authentication is an **opt-in scaffold** (`AUTH_ENABLED=false` by default); the
+decision to defer real OIDC is recorded as D1 and ADR-0001 remains *proposed*.
+`GET /api/v1/auth/me` returns a safe identity context (anonymous while
+disabled); no other endpoint is gated, and the existing `X-User-ID` headers
+remain provisional and unverified. Token signature verification, MFA and IdP
+registration require a JWT library and IdP values plus negative tests before
+the flag can be flipped. See [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md)
+for configuration and the implementation prerequisites.
 
 ## Observability
 
@@ -469,7 +494,7 @@ inventory, metric names/labels and log schema,
 [docs/alerts.md](docs/alerts.md) for **PROPOSED** alert rules that require human
 sign-off, and the static
 [dashboard example](docs/observability/dashboard.example.json). These endpoints
-are unauthenticated until identity (ADR-0001) is signed off; keep them behind
+are unauthenticated until verified identity exists (D1); keep them behind
 the same network boundary as `/docs`.
 
 ## Frontend robustness
@@ -595,9 +620,9 @@ Configuration lives in `pyproject.toml`:
 
 **Verification status:** these checks pass on the current tree —
 `ruff check .`, `ruff format --check .`, `mypy backend` (31 source files) and
-`pytest tests -q` with 635 passed and 5 optional skips (Streamlit UI when
-`streamlit` is absent, PostgreSQL integration when `TEST_DATABASE_URL` is
-unset, and real-model Ollama smoke tests without `OLLAMA_SMOKE=1`). On a new
+`pytest tests -q` with 664 passed and 4 optional skips (PostgreSQL integration
+when `TEST_DATABASE_URL` is unset, and real-model Ollama smoke tests without
+`OLLAMA_SMOKE=1`). On a new
 machine, install the `dev` extra before running them.
 
 ## Continuous integration

@@ -326,6 +326,27 @@ def test_unhandled_route_error_returns_generic_500_without_leaking_exception(
     assert "Traceback" not in response.text
 
 
+def test_ask_returns_503_when_rag_index_is_not_ready(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A damaged index at runtime gates /ask even though the chain exists."""
+    monkeypatch.setattr(config.settings, "rag_enabled", True)
+    monkeypatch.setattr(rag, "qa_chain", object())
+    monkeypatch.setattr(rag, "vector_store", object())
+    monkeypatch.setattr(rag, "is_ready", lambda: False)
+
+    response = client.post(f"{_API}/ask", json={"question": "What was July revenue?"})
+
+    assert response.status_code == 503
+    body = response.json()
+    assert set(body) == _ERROR_BODY_KEYS
+    assert body["code"] == "service_unavailable"
+    assert body["detail"] == "Service not ready"
+    _assert_valid_request_id(body["request_id"])
+    assert response.headers["X-Request-ID"] == body["request_id"]
+    assert "Traceback" not in response.text
+
+
 def test_oversized_payload_returns_unified_413_error(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

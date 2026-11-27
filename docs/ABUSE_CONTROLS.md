@@ -72,8 +72,8 @@ a tokenizer, not the provider's token count, and not a billing figure.
 `TokenQuota.check(key, tokens)` tracks cumulative estimated tokens per caller
 for the current UTC day, resets at 00:00 UTC, and never consumes tokens on a
 denied check. A caller over quota receives a safe `429` with
-`code: "quota_exceeded"`, built by `main.quota_exceeded_response()` from
-`abuse.quota_error()`.
+`code: "quota_exceeded"`, built directly by `backend/rag.py::answer_question`
+from `abuse.quota_error()`.
 
 `abuse.check_model_quota()` (re-exported as `main.token_quota_decision()`) is
 wired into `/ask` through the quota decision in `backend/rag.py` when

@@ -13,9 +13,9 @@ Safety rules:
 - Authorization decisions, feedback, chat sessions, chat histories and
   ``/ask`` answers are **never** cached here. A cached chart is data, not a
   permission; no authorization result is stored or reused.
-- Identity is PROVISIONAL until ADR-0002/ADR-0003 are signed off. See
-  docs/CACHING.md for the tenant-isolation caveat and the invalidation hooks
-  a verified identity must be wired into.
+- Identity is PROVISIONAL until verified identity exists (D1). ADR-0002's matrix
+  is approved but enforcement is opt-in/off, and ADR-0003 decided single-tenant
+  v1. See docs/CACHING.md for the tenant caveat; invalidation hooks are wired.
 """
 
 import hashlib

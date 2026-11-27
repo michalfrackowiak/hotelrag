@@ -1,5 +1,5 @@
 import math
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -29,8 +29,8 @@ class Settings(BaseSettings):
     api_prefix: str = "/api/v1"
     max_request_body_bytes: int = 1048576  # 1 MiB
 
-    # Abuse controls (Phase 4 P1). Caller identity is PROVISIONAL until ADR-0002
-    # is signed off; see docs/ABUSE_CONTROLS.md. Defaults are deliberately
+    # Abuse controls (Phase 4 P1). Caller identity is PROVISIONAL until verified
+    # identity exists (D1); see docs/ABUSE_CONTROLS.md. Defaults are deliberately
     # generous so existing local development and tests keep working.
     rate_limit_requests_per_minute: int = 600  # 0 disables rate limiting
     rate_limit_burst: int = 200  # max requests in any rolling 1-second window
@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     # behavior. AUTHORIZATION_ENFORCED gates per-endpoint permissions from the
     # role matrix in docs/AUTHORIZATION.md; TENANT_ISOLATION_ENFORCED requires a
     # verified identity claim and rejects cross-tenant selection. Neither flag
-    # claims ADR-0002/0003 sign-off; they are safe, reversible switches.
+    # claim D2/D3 enforcement; they are safe, reversible opt-in switches.
     authorization_enforced: bool = False
     tenant_isolation_enforced: bool = False
     oidc_issuer_url: str | None = None
@@ -90,9 +90,10 @@ class Settings(BaseSettings):
     # and is OFF by default. Production booking ingestion uses Alembic migrations
     # plus the seeded CSV / import path, never the HTTP generator.
     synthetic_data_enabled: bool = False
-    # Provisional role gate for mutation endpoints. ADR-0002 (authorization and
-    # roles) is not signed off yet, so this is a header-based placeholder, not
-    # real authentication; requests are denied unless the role matches exactly
+    # Provisional role gate for mutation endpoints. ADR-0002's matrix is approved
+    # but enforcement is opt-in/off until verified identity (D1), so this is a
+    # header-based placeholder, not real authentication; requests are denied
+    # unless the role matches exactly
     # (case-insensitively).
     mutation_required_role: str = "administrator"
 
@@ -167,8 +168,15 @@ class Settings(BaseSettings):
 
     @property
     def database_url(self) -> str:
+        # Percent-encode userinfo so reserved characters (@ / : # ? and spaces)
+        # in credentials cannot change the URL's structure for SQLAlchemy or
+        # Alembic. ``quote`` (safe="") encodes a space as %20 rather than "+",
+        # which userinfo parsers do not decode as a space. The property stays a
+        # str: migrations/env.py, data_gen.py and other callers expect a string.
+        user = quote(self.database_user, safe="")
+        password = quote(self.database_password, safe="")
         return (
-            f"postgresql://{self.database_user}:{self.database_password}"
+            f"postgresql://{user}:{password}"
             f"@{self.database_host}:{self.database_port}/{self.database_name}"
         )
 
@@ -366,13 +374,20 @@ class Settings(BaseSettings):
         # Authentication (Phase 4 P0, ADR-0001). Error messages name FIELDS only:
         # deployment values are never logged, and no client secret is accepted.
         self.auth_enabled = bool(self.auth_enabled)
-        # Enforcement switches are normalized to real booleans. No cross-flag
-        # requirement is imposed here: an enforced flag without a usable
-        # verified identity simply fails closed at request time (401/403/503),
-        # which is safer than rejecting the configuration and falling back to
-        # the open local-development routes.
+        # Enforcement switches are normalized to real booleans. Authorization
+        # enforcement WITHOUT verified identity is refused at startup: the
+        # provisional X-User-Role header is spoofable, so that combination
+        # cannot fail closed safely. The runtime guard independently ignores
+        # the header whenever enforcement is active, so an in-process flag
+        # change cannot re-open the escalation path. TENANT_ISOLATION_ENFORCED
+        # is different: its guard returns 503 until verified claims exist.
         self.authorization_enforced = bool(self.authorization_enforced)
         self.tenant_isolation_enforced = bool(self.tenant_isolation_enforced)
+        if self.authorization_enforced and not self.auth_enabled:
+            raise ValueError(
+                "AUTHORIZATION_ENFORCED=true requires AUTH_ENABLED=true; "
+                "enforcement without verified identity cannot fail closed"
+            )
         for field_name in (
             "oidc_issuer_url",
             "oidc_audience",

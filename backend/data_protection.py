@@ -1,10 +1,9 @@
 """Data classification, minimization and retention policy declarations.
 
-STATUS: PROPOSED DEFAULTS — human owner sign-off is required before any of
-these values is treated as an approved policy. See ``docs/DATA_PROTECTION.md``
-and ``docs/RETENTION.md`` for the review checklist and for the explicit list of
-controls that are NOT implemented here (TLS, encryption at rest, secret-manager
-integration and automated deletion jobs).
+STATUS: APPROVED POLICY (D7, 2026-11-27). The retention values are approved as
+policy, but the controls are NOT implemented here (TLS, encrypted backups,
+secret-manager integration, automated deletion jobs and legal-hold workflow).
+See ``docs/DATA_PROTECTION.md`` and ``docs/RETENTION.md``.
 
 This module is deliberately dependency-free (standard library only): it does
 not import SQLAlchemy, FastAPI, Pydantic, pandas or the application settings, so
@@ -29,7 +28,7 @@ import hashlib
 import os
 import re
 import secrets
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -495,7 +494,8 @@ def exportable_columns() -> tuple[str, ...]:
 
     Semantic classes are excluded by design: aggregate metric outputs are
     exported through metric endpoints, not as booking columns. A caller must
-    still apply tenant/authorization scoping (ADR-0002/0003, pending).
+    still apply the approved role matrix and single-tenant scope once verified
+    identity lands (D1/D2/D3); both are opt-in/off by default.
     """
     return tuple(
         sorted(
@@ -504,6 +504,19 @@ def exportable_columns() -> tuple[str, ...]:
             if entry.exportable and not entry.pii and entry.classification != SENSITIVE
         )
     )
+
+
+def export_columns(analytical_columns: Sequence[str]) -> tuple[str, ...]:
+    """Intersect caller-ordered analytical columns with the approved allowlist.
+
+    ``exportable_columns()`` stays the single source of truth: this helper only
+    preserves the caller's deterministic order (for example
+    ``repository.ANALYTICAL_COLUMNS``) and drops every column the policy does
+    not approve for row-level exposure. The policy is resolved on each call, so
+    a change to the registry immediately changes the exported columns.
+    """
+    allowed = frozenset(exportable_columns())
+    return tuple(name for name in analytical_columns if name in allowed)
 
 
 def _round_value(value: object) -> object | None:

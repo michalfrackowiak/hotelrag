@@ -6,8 +6,10 @@ custom pytest marker is needed.
 """
 
 import math
+from urllib.parse import unquote, urlparse
 
 import pytest
+from sqlalchemy.engine import make_url
 
 import rag
 from config import Settings, settings
@@ -199,3 +201,56 @@ def test_retrieval_uses_configured_k(monkeypatch: pytest.MonkeyPatch) -> None:
     rag._search_with_scores("any question", k=2)
 
     assert calls == [7, 2]
+
+
+# ---------------------------------------------------------------------------
+# Database URL and enforcement-flag safety (UPDATE_PLAN F5 / F13)
+# ---------------------------------------------------------------------------
+
+
+def test_database_url_percent_encodes_special_character_credentials() -> None:
+    """Reserved characters in userinfo cannot change how SQLAlchemy parses it."""
+    config = _settings(
+        database_user="user@name",
+        database_password="p@ss/w:rd?#with space",
+        database_host="db.example.invalid",
+        database_port=5433,
+        database_name="hotel_db",
+    )
+
+    url = config.database_url
+
+    assert isinstance(url, str)
+    assert url == (
+        "postgresql://user%40name:p%40ss%2Fw%3Ard%3F%23with%20space"
+        "@db.example.invalid:5433/hotel_db"
+    )
+    parsed = urlparse(url)
+    assert unquote(parsed.username or "") == "user@name"
+    assert unquote(parsed.password or "") == "p@ss/w:rd?#with space"
+    assert parsed.hostname == "db.example.invalid"
+    assert parsed.port == 5433
+
+    # SQLAlchemy (and therefore Alembic) recovers the original credentials.
+    engine_url = make_url(url)
+    assert engine_url.username == "user@name"
+    assert engine_url.password == "p@ss/w:rd?#with space"
+
+
+def test_database_url_keeps_string_type_and_empty_password_shape(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Callers such as migrations/env.py and data_gen.py still receive a str."""
+    monkeypatch.setattr(settings, "database_password", "")
+
+    assert settings.database_url == "postgresql://postgres:@localhost:5432/hotel_db"
+
+
+def test_authorization_enforcement_requires_verified_identity() -> None:
+    """The unsafe AUTH_ENABLED=false + AUTHORIZATION_ENFORCED=true pair fails at startup."""
+    with pytest.raises(ValueError, match="AUTH_ENABLED"):
+        _settings(authorization_enforced=True, auth_enabled=False)
+
+    default = _settings()
+    assert default.auth_enabled is False
+    assert default.authorization_enforced is False

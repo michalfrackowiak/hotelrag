@@ -1,6 +1,7 @@
 """Provisional abuse controls: rate limits, token quotas and audit logs.
 
-STATUS: PROVISIONAL — ADR-0002 (authorization and roles) is not signed off yet.
+STATUS: PROVISIONAL — ADR-0002's role matrix is approved but enforcement is
+opt-in/off by default until verified identity (D1).
 Callers are identified by an optional, client-supplied ``X-User-ID`` header plus
 the TCP client host. That header is **spoofable and is not authentication**.
 These controls bound accidental/cheap abuse only; they must never be treated as

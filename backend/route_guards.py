@@ -190,8 +190,7 @@ def request_tenant(resource: Any, caller: tenancy.TenantContext) -> bool:
     headers = getattr(resource, "headers", None)
     get_header = getattr(headers, "get", None)
     explicit = callable(get_header) and any(
-        get_header(name) is not None
-        for name in (tenancy.TENANT_HEADER, tenancy.PROPERTY_HEADER)
+        get_header(name) is not None for name in (tenancy.TENANT_HEADER, tenancy.PROPERTY_HEADER)
     )
     if not explicit:
         return True

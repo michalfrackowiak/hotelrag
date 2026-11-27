@@ -7,9 +7,10 @@ Create Date: 2026-11-26
 PROVISIONAL SCHEMA PREPARATION — NOT tenant isolation. The ``default``
 server_default is a compatibility value for existing single-tenant rows; it is
 not a verified scope and must never be accepted as an authorization decision.
-ADR-0003 is still proposed: multi-tenancy, the identifier format, and which
-layer owns the claim all require human sign-off before these columns are used
-as mandatory query predicates.
+ADR-0003 decided single-tenant v1 (D3, 2026-11-26): multi-tenancy is out of
+scope. The identifier format and claim owner are future implementation inputs
+that require a new/superseding ADR before these columns are used as mandatory
+query predicates.
 
 Both columns are nullable so datasets imported before this revision remain
 valid. The composite index supports the mandatory ``tenant_id`` (left prefix)

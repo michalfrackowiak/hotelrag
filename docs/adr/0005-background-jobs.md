@@ -60,7 +60,11 @@ built until the volume/SLO inputs below exist and a new/superseding decision is 
   `seed.py` currently has no duplicate detection, so that must be addressed
   before durable imports are enabled.
 
-## Human input required
+## Human input required for a future broker decision (D8 recorded for v1)
+
+The in-process boundary is decided (D8, 2026-11-27); no broker is deployed and
+none is required to keep v1. The following are inputs for a later decision, not
+pending sign-offs for the current one:
 
 - **SLO / job volume targets:** expected import frequency and size, indexing
   cadence, notification volume, and scheduled-report counts; acceptable job
@@ -69,7 +73,8 @@ built until the volume/SLO inputs below exist and a new/superseding decision is 
   must use an already-approved platform service (no broker is deployed today).
 - Ownership and retention for job records, failures, and dead letters, including
   whether job payloads may contain tenant or personal data.
-- Named owner and sign-off date.
+- Named owner and a recorded new/superseding decision before any broker flip;
+  no flip is approved under D8 today.
 
 ## Alternatives considered
 

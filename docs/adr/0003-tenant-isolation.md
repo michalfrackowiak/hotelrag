@@ -14,7 +14,8 @@ The prototype is effectively single-tenant. It reads one booking table
 month, cancellation) from `AnalyticsFilters`; there is no organization or
 property scope. Chat history is in-process and keyed only by a random
 `session_id`, with no owner or tenant. There is one local FAISS index in
-`faiss_index/` shared by all callers, and no result cache or export feature yet.
+`faiss_index/` shared by all callers. There is an in-process, filter/scope-aware
+result cache and provisionally exported reports; neither is tenant-scoped.
 
 The roadmap makes tenant isolation conditional — "if multiple properties or
 organizations share a deployment" — and requires scoping in database queries,
@@ -24,8 +25,8 @@ even if multi-tenant is not enabled now.
 
 ## Decision
 
-Proposed default: **ship single-tenant first, but make the schema and data path
-schema-ready for a `tenant_id` (organization/property) from the start.**
+Decision (accepted 2026-11-26, D3): **ship single-tenant for v1, keeping the
+schema and data path ready for a `tenant_id` (organization/property).**
 
 - Add a tenant scope to the data model/migrations so `tenant_id` can be added
   without a redesign; apply it as a mandatory filter in every repository query
@@ -39,13 +40,15 @@ schema-ready for a `tenant_id` (organization/property) from the start.**
 - Add negative tests that attempt cross-tenant access on each layer; these are
   part of the v1.0 exit criteria.
 
-If multi-tenancy is confirmed out of scope, the implementation stays
+Multi-tenancy is out of scope for v1 (D3), so the implementation stays
 single-tenant but keeps the tenant-aware seams (mandatory scope argument in the
 read layer, tenant metadata in provenance/citations) so enabling it later is a
 contained change rather than a rewrite.
 
-This is a proposed default and must not be implemented as a multi-tenant
-feature until the human inputs below are supplied and signed off.
+This decision is recorded ([DECISIONS.md](../../DECISIONS.md), D3): multi-tenancy
+is out of scope for v1. Migration `0004` and `tenancy.py` remain inert seams and
+`TENANT_ISOLATION_ENFORCED` stays `false`. A future multi-tenant flip requires a
+new/superseding ADR and verified tenant claims (D1); it is not enabled here.
 
 ## Consequences
 
@@ -60,17 +63,19 @@ feature until the human inputs below are supplied and signed off.
 - Exports and caches must never cross tenant boundaries; the roadmap explicitly
   forbids caching one user's authorization decision for another.
 
-## Human input required
+## Decision recorded; inputs for any future multi-tenant change
 
-- **Is multi-tenant in scope?** Confirm whether multiple properties or
-  organizations will share one deployment, or whether each deployment serves a
-  single organization.
-- If multi-tenant: the identifier format (e.g. UUID vs slug), how a user's
-  tenant(s) are assigned, and whether one user may belong to multiple tenants.
+Single-tenant for v1 was decided by the repository owner on 2026-11-26
+([DECISIONS.md](../../DECISIONS.md), D3); no scope or sign-off is pending today.
+If a future decision reopens multi-tenancy, it must supply:
+
+- The identifier format (e.g. UUID vs slug), how a user's tenant(s) are
+  assigned, and whether one user may belong to multiple tenants.
 - Whether cross-tenant comparison/benchmarking (a Phase 5 extension) is planned,
   which affects whether shared aggregates need a separate, governed path.
-- Which layer owns the tenant scope in the identity claims (ADR-0001).
-- Named owner and sign-off date.
+- Which layer owns the tenant scope in verified identity claims (D1).
+- A named owner and a recorded superseding decision plus cross-tenant negative
+  tests; none of these gates is passed today.
 
 ## Alternatives considered
 

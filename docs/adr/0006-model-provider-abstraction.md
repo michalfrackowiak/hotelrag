@@ -19,8 +19,9 @@ retries, and token limits are not. The prompt is an inline string in
 Provenance is already structured: `backend/provenance.py` builds dataset
 version, source, filters, metric/dimension names, period, UTC generated_at,
 and app version, which RAG documents and citations carry. The eval set
-(`evals/VERSION.md`) has 110 cases but still requires human sign-off, and the
-retrieval experiments are explicitly offline proxies, not real-model results.
+(`evals/VERSION.md`) has 110 cases that pass mechanical checks; owner approval
+(D4) is still required before any quality gate, and the retrieval experiments
+are explicitly offline proxies, not real-model results.
 
 The roadmap requires configuring model parameters without code changes,
 versioning prompts/models/indexes/evaluations together, and — before any
@@ -29,9 +30,9 @@ optional managed providers as a P2 candidate.
 
 ## Decision
 
-Proposed default: introduce a **provider abstraction** with a single interface
-for embeddings and generation, keeping **local Ollama as the default and
-required baseline provider**:
+Decision (accepted for v1, D5/D6): a **provider-abstraction configuration
+surface** with **local Ollama as the only implemented and permitted provider**:
+remote providers are not allowed in v1 (D5), and no scale-out is approved (D6).
 
 - Select the provider via configuration (environment), with Ollama as the
   default; managed providers are optional and must be explicitly enabled.
@@ -48,10 +49,10 @@ required baseline provider**:
 - Keep the deterministic safety gate and citation requirements independent of
   the provider.
 
-This is a proposed default. The set of allowed providers and the redaction
-policy require human sign-off before implementation. Phase 2 P1 implemented the
-configuration surface only (see below); prompt externalization and managed
-providers remain proposed work and this ADR's status is unchanged.
+This decision is recorded ([DECISIONS.md](../../DECISIONS.md), D5): Ollama-only
+for v1. Phase 2 P1 shipped the configuration surface only (see below); prompt
+externalization and managed providers are not implemented and are barred by D5
+until a new/superseding ADR and governance evidence exist.
 
 ## Implemented configuration surface (Phase 2 P1)
 
@@ -84,9 +85,9 @@ no provider selection logic or integration was invented.
 The full setting table, change procedure and governance requirements are in
 [docs/PROVIDERS.md](../PROVIDERS.md). The prompt is still an inline template in
 `rag.py` and is not versioned; provider/model/prompt/index versions must be
-recorded with evaluation results and releases as described there. Human
-sign-off is still required for any managed provider, the redaction policy and
-the quality gates.
+recorded with evaluation results and releases as described there. Owner
+approval is still required (D4/D5) for any managed provider, the redaction
+policy and the quality-gate thresholds; no numbers are approved today.
 
 ## Consequences
 
@@ -102,25 +103,28 @@ the quality gates.
 - Provider-specific scores may not be L2 distances; the relevance gate
   (`RAG_SCORE_IS_DISTANCE`/threshold) must be verified per provider.
 - Evaluation results must include the provider/model/prompt/index version to
-  stay comparable, and human sign-off is still required before quality gates.
+  stay comparable, and owner approval (D4) is still required before quality gates.
 
-## Human input required
+## Decision recorded; governance inputs for any future provider
 
-- **Which providers are allowed by policy:** confirm whether managed providers
-  may be used at all, and if so which ones, for which data classifications.
+D5 permits only local Ollama in v1; no provider change is pending sign-off.
+A future provider requires a new/superseding ADR and these inputs:
+
+- **Which providers are allowed by policy:** none is allowed today; a future
+  decision must name providers and data classifications explicitly.
 - Data-redaction and retention requirements for prompts/context sent to any
   external provider, plus who approves the policy.
 - Budget/token quotas and rate limits, and whether Ollama must remain a
   mandatory local fallback during provider outages.
-- Named owner and sign-off date.
+- Named owner and a recorded new/superseding decision before any provider flip.
 
 ## Alternatives considered
 
 - **Keep Ollama hardcoded:** simplest, but blocks the roadmap's configurable
   parameters and optional managed providers; rejected.
 - **Adopt a managed provider as the default:** better quality/latency options,
-  but conflicts with "local-first, provider-flexible" and requires governance
-  sign-off that does not yet exist.
+  but conflicts with "local-first, provider-flexible" and is barred by D5
+  without a new/superseding ADR and governance evidence.
 - **Abstract only generation, not embeddings:** rejected because embedding
   model changes affect index dimensions and retrieval quality and must be
   governed by the same versioning discipline.

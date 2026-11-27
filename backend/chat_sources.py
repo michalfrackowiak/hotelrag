@@ -8,10 +8,12 @@ registers one router (see ``docs/CHAT_SOURCES.md``)::
 
 The endpoint accepts the provenance carried by an ``/ask`` citation and returns
 one *bounded* page of the rows that match those filters, the total matching row
-count, and the shared metric names. Only ``repository.ANALYTICAL_COLUMNS`` are
-ever projected, so internal columns (surrogate ids, day-of-month) and any guest
-identifiers are never exposed. Filters are validated by ``AnalyticsFilters``
-and applied through bound SQL parameters; no raw SQL is accepted from a client.
+count, and the shared metric names. Only row-level columns approved by the
+data-protection policy (intersected with ``repository.ANALYTICAL_COLUMNS``) are
+projected, so sensitive fields such as ``adr``/``revenue``, internal columns
+(surrogate ids, day-of-month) and any guest identifiers are never exposed.
+Filters are validated by ``AnalyticsFilters`` and applied through bound SQL
+parameters; no raw SQL is accepted from a client.
 Client-facing errors are fixed strings, never exception text.
 """
 
@@ -20,6 +22,7 @@ import math
 from collections.abc import Callable, Sequence
 from decimal import Decimal
 
+import data_protection
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
@@ -36,8 +39,12 @@ router = APIRouter()
 _DEFAULT_PAGE_SIZE = 25
 _MAX_PAGE_SIZE = repository._MAX_SAMPLE_LIMIT
 _MAX_OFFSET = repository._MAX_SAMPLE_OFFSET
-_ALLOWED_COLUMNS: tuple[str, ...] = tuple(repository.ANALYTICAL_COLUMNS)
 _METRIC_NAMES: tuple[str, ...] = tuple(sorted(metric_definitions.METRIC_DEFINITIONS))
+
+
+def allowed_source_columns() -> tuple[str, ...]:
+    """Approved row-level columns, in ``repository.ANALYTICAL_COLUMNS`` order."""
+    return data_protection.export_columns(repository.ANALYTICAL_COLUMNS)
 
 
 class SourceInspectRequest(BaseModel):
@@ -118,21 +125,38 @@ def _safe_rows(frame) -> list[dict]:
     ]
 
 
+def _safe_export_rows(rows: list[dict], columns: Sequence[str]) -> list[dict]:
+    """Keep only approved keys and apply policy redaction to every value."""
+    allowed = set(columns)
+    return [
+        {key: value for key, value in data_protection.redact_record(row).items() if key in allowed}
+        for row in rows
+    ]
+
+
 def build_source_payload(
     request: SourceInspectRequest,
     sample_fn: Callable[..., object] | None = None,
     count_fn: Callable[..., int] | None = None,
-    columns: Sequence[str] = _ALLOWED_COLUMNS,
+    columns: Sequence[str] | None = None,
 ) -> dict:
     """Run the two bounded reads and compose the inspection payload.
 
     The repository helpers are injectable so tests can exercise filter
-    propagation, bounds and count consistency without a database. Exception
-    handling belongs to the route, which returns fixed client-facing messages.
+    propagation, bounds and count consistency without a database. The default
+    column allowlist is derived from the data-protection policy on every call;
+    any extra columns an injected sample returns are dropped and redacted
+    before they reach the response. Exception handling belongs to the route,
+    which returns fixed client-facing messages.
     """
     sample = repository.fetch_sample_rows if sample_fn is None else sample_fn
     count = repository.count_filtered_rows if count_fn is None else count_fn
-    exposed = list(columns)
+    if columns is None:
+        exposed = list(allowed_source_columns())
+    else:
+        # Caller-supplied/injected columns can never widen the policy allowlist.
+        allowed = set(allowed_source_columns())
+        exposed = [column for column in columns if column in allowed]
 
     frame = sample(
         request.filters,
@@ -151,7 +175,7 @@ def build_source_payload(
         "count": max(total, 0),
         "limit": request.limit,
         "offset": request.offset,
-        "rows": _safe_rows(frame),
+        "rows": _safe_export_rows(_safe_rows(frame), exposed),
     }
 
 

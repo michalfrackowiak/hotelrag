@@ -17,12 +17,14 @@ mutation endpoints with authorization.
 
 Role assignment must follow authentication (ADR-0001): roles come from verified
 identity claims (or a local mapping of verified subjects), never from
-client-supplied request fields. Exports are not yet implemented. Saved views
-are implemented provisionally for Phase 3 using a client-supplied `X-User-ID`
+client-supplied request fields. Exports are shipped provisionally and must be
+intersected with the approved classification allowlist — row-level `adr` and
+`revenue` are not exportable (D7). Saved views are implemented provisionally
+for Phase 3 using a client-supplied `X-User-ID`
 header that defaults to `anonymous`: reads allow the owner plus explicitly
 shared views, while rename/update/share/duplicate/delete deny other owners.
 This is a placeholder rather than authentication and must be replaced by the
-signed-off identity and role decisions below before production use.
+verified identity (D1) and the approved role matrix below before production use.
 
 ## Decision
 
@@ -41,9 +43,9 @@ Enforcement points:
 
 - **Query/answer endpoints** (`/analytics`, `/ask`): require at least viewer;
   results are scoped to the caller's authorized data (see ADR-0003).
-- **Export endpoints** (planned): require analyst; export payloads carry the
+- **Export endpoints** (shipped): require analyst; export payloads carry the
   same provenance and filters as the on-screen view.
-- **Mutation endpoints** (`/generate-data`, future imports/seed operations):
+- **Mutation endpoints** (`/generate-data`, imports/seed operations):
   require admin. Development-only generation must not be exposed to lower
   roles or to unauthenticated callers.
 - **Shared objects** (saved views, conversations, future reports): require the
@@ -56,7 +58,7 @@ are denied all protected endpoints; health/liveness remains public.
 
 The matrix above was approved by the repository owner on 2026-11-26
 (see [DECISIONS.md](../../DECISIONS.md), D2). Enforcement is still opt-in and
-deferred until ADR-0001 provides verified roles; the `X-User-Role` header is
+deferred until D1 provides verified identity and roles; the `X-User-Role` header is
 not a production identity source.
 
 ## Consequences
@@ -70,26 +72,32 @@ not a production identity source.
 - Object-level ownership checks require persisting ownership metadata for
   sessions/saved views. Saved views now carry a provisional in-memory owner
   from the `X-User-ID` header; sessions remain in-memory with no owner field,
-  and neither mechanism satisfies the signed-off authorization model yet.
+  and neither mechanism satisfies the approved authorization model yet.
 - The Streamlit frontend must handle 403 responses with a safe message.
 
-## Human input required
+## Implementation prerequisites (decision recorded — D2)
 
-- **Role matrix sign-off:** confirm the three roles and the allowed operations
-  for query, export, mutation, and shared objects (including who may delete
-  another user's conversation or saved view).
-- Which role, if any, may use the development-only `generate-data` endpoint in
-  each environment, and whether that endpoint should be disabled in production.
-- Source of role claims (IdP group claim name vs local mapping) and who assigns
-  the admin role.
-- Named owner and sign-off date.
+The three roles and their allowed operations, including the admin-only
+`generate-data` rule and the deny-by-default owner override, were approved by
+the repository owner on 2026-11-26 ([DECISIONS.md](../../DECISIONS.md), D2).
+No matrix sign-off is pending. The remaining items are implementation inputs:
+
+- Verified identity (D1) before any role claim is trusted; `X-User-Role` must
+  never be an enforcement input once the guards are on.
+- Confirm the role claim name (`OIDC_CLAIM_ROLES`, default `roles`) and who
+  assigns `administrator` when D1 lands.
+- Wire `principal.caller_id` into owner-or-administrator checks on saved views,
+  conversations, sessions and feedback; the current header comparison is a
+  placeholder.
+- Allowed-role/denied-role negative tests on a disposable stack, including
+  `AUTHORIZATION_ENFORCED=true` with `AUTH_ENABLED=false` failing closed.
 
 ## Alternatives considered
 
 - **Two roles (reader/editor):** simpler but cannot separate administrative
   duties from analytical work; rejected because the roadmap names three roles.
 - **Attribute-based access control:** more expressive for tenant/property
-  rules, but far more complex; can be layered later if the signed-off matrix
+  rules, but far more complex; can be layered later if the approved matrix
   proves insufficient.
 - **Client-side role checks only:** rejected; authorization must be enforced on
   the server on every request, never trusted from the frontend.

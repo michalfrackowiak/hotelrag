@@ -105,7 +105,9 @@ def test_optional_adrs_are_proposed_and_point_to_gates() -> None:
             continue  # The ADRs are optional deliverables.
         text = _text(path)
         lowered = text.lower()
-        assert "proposed — requires decision" in lowered, f"{name} is not marked proposed"
+        assert "proposed" in lowered and "not approved" in lowered, (
+            f"{name} is not marked proposed/not approved"
+        )
         assert option in lowered, f"{name} does not name its option: {option}"
         assert "NOT implemented" in text, f"{name} does not state NOT implemented"
         assert "../scaleout/DECISION_GATES.md" in text, f"{name} does not link the gates"

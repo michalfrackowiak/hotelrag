@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, Protocol
 from uuid import uuid4
 
+import identity
 from fastapi import APIRouter, Header, HTTPException
 
 from config import settings
@@ -335,6 +336,11 @@ class SessionStore:
         if session is not None and self._expired(session, now):
             del self._sessions[normalized]
             session = None
+        # A caller that supplies an owner must never be able to adopt, read or
+        # refresh somebody else's session by guessing its id. Treat a foreign
+        # session as absent so callers can map this to a uniform 404.
+        if session is not None and owner is not None and session.owner != owner_from_header(owner):
+            raise SessionNotFoundError
         if session is None:
             session = ChatSession(last_active=now, owner=owner_from_header(owner))
             self._sessions[normalized] = session
@@ -352,17 +358,20 @@ class SessionStore:
             trimmed = trimmed[1:]
         return trimmed
 
-    def get_or_create(self, session_id: str | None = None) -> tuple[str, ChatSession]:
+    def get_or_create(
+        self, session_id: str | None = None, owner: str | None = None
+    ) -> tuple[str, ChatSession]:
         """Return the id and session for ``session_id``, generating one when absent.
 
         An expired id is deleted and a fresh, empty session is created under the
-        same id. Any access counts as activity and refreshes the TTL. Sessions
-        created here are owned by ``anonymous``; the management endpoints can
-        create explicitly owned conversations.
+        same id. Any access counts as activity and refreshes the TTL. Without an
+        ``owner`` the legacy ``anonymous`` behavior is kept; with one, a new
+        session is owned by that caller and a foreign id raises
+        :class:`SessionNotFoundError` instead of being adopted.
         """
         now = _utcnow()
         with self._lock:
-            return self._get_or_create_locked(session_id, now)
+            return self._get_or_create_locked(session_id, now, owner)
 
     def create_session(self, owner: str | None = None) -> tuple[str, SessionMeta]:
         """Create a new, empty conversation for ``owner`` and return its metadata."""
@@ -477,10 +486,21 @@ class SessionStore:
             self._persist_locked()
             return True
 
-    def delete_session(self, session_id: str) -> bool:
-        """Delete a session without an ownership check (legacy chat endpoint)."""
+    def delete_session(self, session_id: str, owner: str | None = None) -> bool:
+        """Delete one session, optionally only when ``owner`` owns it.
+
+        The no-owner form keeps the legacy unconditional delete. With an owner,
+        unknown and foreign ids both return False so the HTTP layer can return a
+        single uniform 404 without revealing whether a session exists.
+        """
+        normalized = (session_id or "").strip()
+        owner_key = owner_from_header(owner) if owner is not None else None
         with self._lock:
-            removed = self._sessions.pop((session_id or "").strip(), None) is not None
+            if owner_key is not None:
+                session = self._sessions.get(normalized)
+                if session is None or session.owner != owner_key:
+                    return False
+            removed = self._sessions.pop(normalized, None) is not None
             if removed:
                 self._persist_locked()
             return removed
@@ -543,9 +563,38 @@ def _session_errors():
         raise HTTPException(status_code=422, detail=_INVALID_TITLE_DETAIL) from None
 
 
-def _owner(user_id: str | None) -> str:
-    """Read the provisional owner key from a request header."""
-    return owner_from_header(user_id)
+async def current_owner(
+    x_user_id: str | None = Header(default=None, alias="X-User-ID", max_length=MAX_OWNER_LENGTH),
+    authorization: str | None = Header(default=None, alias="Authorization"),
+) -> str:
+    """Resolve the one owner key used by every session route.
+
+    With ``AUTH_ENABLED=false`` the provisional ``X-User-ID`` header (default
+    ``anonymous``) is unchanged. With auth enabled the verified subject is the
+    only accepted source; a missing, invalid or unverifiable token fails closed
+    with identity's 401/403 instead of falling back to a spoofable header.
+    """
+    if not settings.auth_enabled:
+        return owner_from_header(x_user_id if isinstance(x_user_id, str) else None)
+    try:
+        context = await identity.current_identity(
+            authorization if isinstance(authorization, str) else None
+        )
+    except identity.AuthError:
+        raise HTTPException(
+            status_code=401,
+            detail=identity.INVALID_TOKEN_DETAIL,
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from None
+    except HTTPException:
+        raise
+    except Exception:
+        # A verifier bug must deny, never degrade to the client-supplied header.
+        raise HTTPException(status_code=403, detail=identity.ROLE_FORBIDDEN_DETAIL) from None
+    subject = getattr(context, "subject", None)
+    if not getattr(context, "authenticated", False) or not isinstance(subject, str):
+        raise HTTPException(status_code=403, detail=identity.ROLE_FORBIDDEN_DETAIL)
+    return owner_from_header(subject)
 
 
 def _meta_response(meta: SessionMeta, owner: str) -> dict:
@@ -567,9 +616,10 @@ def _meta_response(meta: SessionMeta, owner: str) -> dict:
 )
 async def create_conversation(
     user_id: str | None = Header(default=None, alias="X-User-ID", max_length=MAX_OWNER_LENGTH),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict:
-    """Start a new, empty conversation owned by the provisional caller."""
-    owner = _owner(user_id)
+    """Start a new, empty conversation owned by the resolved caller."""
+    owner = await current_owner(user_id, authorization)
     _, meta = session_store.create_session(owner)
     return _meta_response(meta, owner)
 
@@ -581,9 +631,10 @@ async def create_conversation(
 )
 async def list_conversations(
     user_id: str | None = Header(default=None, alias="X-User-ID", max_length=MAX_OWNER_LENGTH),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict:
     """List only the caller's conversations, newest activity first."""
-    owner = _owner(user_id)
+    owner = await current_owner(user_id, authorization)
     return {
         "sessions": [_meta_response(meta, owner) for meta in session_store.list_sessions(owner)]
     }
@@ -598,9 +649,10 @@ async def rename_conversation(
     session_id: str,
     request: SessionRenameRequest,
     user_id: str | None = Header(default=None, alias="X-User-ID", max_length=MAX_OWNER_LENGTH),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict:
     """Rename an owned conversation with a trimmed, bounded title."""
-    owner = _owner(user_id)
+    owner = await current_owner(user_id, authorization)
     with _session_errors():
         meta = session_store.rename(session_id, request.title, owner)
     return _meta_response(meta, owner)
@@ -613,9 +665,10 @@ async def rename_conversation(
 )
 async def delete_conversations(
     user_id: str | None = Header(default=None, alias="X-User-ID", max_length=MAX_OWNER_LENGTH),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict:
-    """Delete every conversation belonging to the provisional caller."""
-    return {"removed": session_store.clear(_owner(user_id))}
+    """Delete every conversation belonging to the resolved caller."""
+    return {"removed": session_store.clear(await current_owner(user_id, authorization))}
 
 
 @router.delete(
@@ -626,8 +679,9 @@ async def delete_conversations(
 async def delete_conversation(
     session_id: str,
     user_id: str | None = Header(default=None, alias="X-User-ID", max_length=MAX_OWNER_LENGTH),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict:
     """Delete one owned conversation; unknown or foreign ids give 404/403."""
     with _session_errors():
-        session_store.delete(session_id, _owner(user_id))
+        session_store.delete(session_id, await current_owner(user_id, authorization))
     return {"deleted": True}

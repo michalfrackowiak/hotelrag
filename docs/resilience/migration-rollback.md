@@ -9,11 +9,26 @@ migration file.
 > [backup-and-restore.md](backup-and-restore.md) and keep a verified `pg_dump`
 > before touching revisions. Never practise rollback against production data.
 
-## Current migration
+## Current migrations
 
-The only revision today is `0001` (`0001_create_hotel_bookings.py`). Its
-`upgrade()` creates `hotel_bookings`, five indexes, and three named CHECK
-constraints; its `downgrade()` drops the indexes and then drops the table.
+The head revision is **`0004`** (`0004_tenant_scope.py`). The chain is:
+
+- `0001_create_hotel_bookings.py` — creates `hotel_bookings` with five indexes
+  (`ix_hotel_bookings_arrival_date_year`, `ix_hotel_bookings_arrival_date_month`,
+  `ix_hotel_bookings_hotel`, `ix_hotel_bookings_country`,
+  `ix_hotel_bookings_year_month`) and three named CHECK constraints.
+- `0002_performance_indexes.py` — adds three composite indexes
+  (`ix_hotel_bookings_hotel_year_month`, `ix_hotel_bookings_country_year`,
+  `ix_hotel_bookings_canceled_year`).
+- `0003_global_filter_columns.py` — adds nullable `market_segment` and
+  `dataset_version` columns.
+- `0004_tenant_scope.py` — adds nullable `tenant_id`/`property_id` columns and
+  `ix_hotel_bookings_tenant_property`. This is **provisional schema preparation
+  only** (D3): the columns are inert and must never be used as an authorization
+  scope.
+
+At head the table has **nine indexes** (5 + 3 + 1). Downgrades run one revision
+at a time; read the target migration's `downgrade()` before running it.
 
 ## Step-by-step rollback
 
@@ -32,7 +47,7 @@ constraints; its `downgrade()` drops the indexes and then drops the table.
 3. **Inspect the current revision** from the repository root:
 
    ```bash
-   docker compose run --rm backend alembic current   # expected: 0001 (head)
+   docker compose run --rm backend alembic current   # expected: 0004 (head)
    docker compose run --rm backend alembic history   # optional: show upgrade path
    ```
 
@@ -52,26 +67,29 @@ constraints; its `downgrade()` drops the indexes and then drops the table.
 5. **Verify the downgrade:**
 
    ```bash
-   docker compose run --rm backend alembic current   # expected: no revision applied
+   docker compose run --rm backend alembic current   # expected: 0003 (one below head)
    docker compose exec -T db psql -U "$DATABASE_USER" -d "$DATABASE_NAME" -c '\dt'
    ```
 
-   `hotel_bookings` and its indexes should be gone; `alembic_version` should
-   have no `0001` row.
+   The `tenant_id`/`property_id` columns and `ix_hotel_bookings_tenant_property`
+   should be gone; `alembic_version` should report `0003`. Reaching the empty
+   pre-migration state requires downgrading through `0003`, `0002` and `0001`
+   (`alembic downgrade base`), not a single `-1`.
 
 6. **Re-apply the schema:**
 
    ```bash
    docker compose run --rm backend alembic upgrade head
-   docker compose run --rm backend alembic current   # expected: 0001 (head)
+   docker compose run --rm backend alembic current   # expected: 0004 (head)
    docker compose exec -T db psql -U "$DATABASE_USER" -d "$DATABASE_NAME" -c '\d hotel_bookings'
    ```
 
-   Confirm the table, its five indexes, and the three `ck_hotel_bookings_*`
-   constraints exist.
+   Confirm the table, its nine indexes (0001 + 0002 + 0004), the two filter
+   columns added by 0003, and the three `ck_hotel_bookings_*` constraints exist.
 
-7. **Re-import data if required.** A fresh `upgrade head` creates an empty
-   table; the downgrade did not preserve rows. Validate first, then import:
+7. **Re-import data if required.** A one-revision downgrade/upgrade preserves
+   rows; a full `downgrade base` drops the table and its data. After a full
+   downgrade, `upgrade head` creates an empty table. Validate first, then import:
 
    ```bash
    docker compose run --rm backend python seed.py --dry-run
@@ -101,11 +119,14 @@ constraints; its `downgrade()` drops the indexes and then drops the table.
 
 ## Expected data loss
 
-- The `0001` downgrade drops the `hotel_bookings` table: **all bookings** are
-  lost, including CSV imports and rows created by `POST /api/v1/generate-data`.
-- The five indexes and the named CHECK constraints are removed with the table.
-- The `alembic_version` row for `0001` is removed; the schema is back to its
-  pre-migration state.
+- `0004` down removes the provisional tenant columns and their index (no data
+  scope is enforced — D3); `0003` down removes `market_segment` and
+  `dataset_version`; `0002` down removes the three composite indexes.
+- The final `0001` downgrade drops the `hotel_bookings` table: **all bookings**
+  are lost, including CSV imports and rows created by `POST /api/v1/generate-data`.
+- The five 0001 indexes and the named CHECK constraints are removed with the
+  table; the `alembic_version` row for `0001` is removed and the schema is back
+  to its pre-migration state.
 - The FAISS index is not touched by Alembic. It survives on disk but is stale
   relative to the restored data; rebuild it from the database.
 - There is no automatic undo. Rows can only come back from a backup or a CSV

@@ -57,7 +57,7 @@ measurements, including the per-category breakdown, are in
   strategies are already at 1.0 at k=1. **Recommend a default k of 5**: it
   captures most of the proxy gain without doubling the context size, and no
   strategy in this measurement benefits from k=10. This is a recommendation
-  only — `RETRIEVAL_K` in `backend/rag.py` is unchanged.
+  only — `RAG_RETRIEVAL_K` in `backend/rag.py` is unchanged.
 - **Metadata filtering:** the oracle filter adds 9.9 points at k=5 over the
   lexical proxy (0.9011 → 1.0000) and fixes every per-category gap. It is worth
   *testing* in production, but only if query metadata can be derived reliably;

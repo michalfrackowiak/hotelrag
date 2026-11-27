@@ -1,6 +1,7 @@
 """Self-contained background job primitives: queue, runner, retries and dead letters.
 
-STATUS: FOUNDATION ONLY — ADR-0005 (durable background jobs) is **not signed off**.
+STATUS: FOUNDATION ONLY — D8 accepted the in-process boundary for v1; a durable
+broker is deferred until volume/SLO inputs and a superseding ADR.
 This module deliberately has no broker, no configuration reads and no framework
 imports. It is a small, testable boundary that call sites can adopt before a
 broker/worker deployment decision is made. See ``docs/BACKGROUND_JOBS.md``.

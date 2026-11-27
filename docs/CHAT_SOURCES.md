@@ -34,9 +34,8 @@ five supporting values, the insight text and the retrieval score.
 
 ## Source-inspection endpoint
 
-A new self-contained router lives in `backend/chat_sources.py`. It is **not**
-registered by this change because `backend/main.py` is owned by the parent
-session. Register it there with these exact lines:
+A self-contained router lives in `backend/chat_sources.py` and **is registered**
+in `backend/main.py` with the API prefix:
 
 ```python
 # near the other router imports at the top of backend/main.py
@@ -46,7 +45,7 @@ from chat_sources import router as chat_sources_router
 app.include_router(chat_sources_router, prefix=settings.api_prefix)
 ```
 
-Once registered, the endpoint is:
+The endpoint is:
 
 ```
 POST /api/v1/chat-sources

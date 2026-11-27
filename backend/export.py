@@ -26,6 +26,8 @@ import logging
 from datetime import UTC, datetime
 from typing import Literal, SupportsFloat, cast
 
+import data_protection
+import pandas as pd
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, field_validator
@@ -50,8 +52,10 @@ MAX_EXPORT_ROWS = 1000  # bounded OUTPUT cap; the repository still materializes 
 MAX_EXPORT_BYTES = 2 * 1024 * 1024
 MAX_CELL_LENGTH = 300
 
-# Projected analytical columns: no id, no SELECT *, no guest identifiers.
-_EXPORT_COLUMNS: tuple[str, ...] = repository.ANALYTICAL_COLUMNS
+# Row-level exports use only columns approved by the data-protection policy.
+# The allowlist is resolved on every call so a policy change takes effect at
+# once; sensitive raw fields (adr, revenue) stay available for aggregate KPIs
+# computed from the unprojected rows, but are never written to the row table.
 
 _KPI_LABELS: dict[str, str] = {
     "total_revenue": "Total revenue (EUR)",
@@ -150,6 +154,11 @@ def _metric_definitions_summary() -> str:
     )
 
 
+def allowed_export_columns() -> tuple[str, ...]:
+    """Approved row-level columns, in ``repository.ANALYTICAL_COLUMNS`` order."""
+    return data_protection.export_columns(repository.ANALYTICAL_COLUMNS)
+
+
 def _metadata_pairs(request: ExportRequest, provenance: dict) -> list[tuple[str, str]]:
     """Ordered metadata shared verbatim by the CSV header and HTML report."""
     return [
@@ -160,14 +169,22 @@ def _metadata_pairs(request: ExportRequest, provenance: dict) -> list[tuple[str,
         ("period", str(provenance["period"] or "")),
         ("filters", _filters_text(provenance["filters"])),
         ("metric_definitions", _metric_definitions_summary()),
+        ("row_level_columns", ", ".join(allowed_export_columns())),
         ("row_limit", str(request.max_rows)),
     ]
 
 
 def _load_filtered_rows(request: ExportRequest):
-    """Return at most ``max_rows`` filtered rows, or None on a read failure."""
+    """Return at most ``max_rows`` filtered rows, or None on a read failure.
+
+    Sensitive raw columns are still read here: aggregate KPIs and chart tables
+    are derived from them. They are removed only when a row-level table is
+    rendered (see ``_projected``).
+    """
     try:
-        rows = repository.fetch_filtered_bookings(request.filters, columns=_EXPORT_COLUMNS)
+        rows = repository.fetch_filtered_bookings(
+            request.filters, columns=repository.ANALYTICAL_COLUMNS
+        )
         rows = apply_filters(rows, request.filters)
         return rows.head(request.max_rows)
     except Exception:
@@ -177,9 +194,17 @@ def _load_filtered_rows(request: ExportRequest):
         return None
 
 
-def _projected(rows):
-    """Select the documented analytical columns in a stable order."""
-    return rows.loc[:, list(_EXPORT_COLUMNS)]
+def _projected(rows: pd.DataFrame) -> pd.DataFrame:
+    """Project approved columns and apply policy redaction to every row.
+
+    ``redact_record`` keeps the approved values unchanged and rounds any
+    sensitive-but-exportable value the policy may approve in the future, so a
+    policy change cannot silently expose raw figures.
+    """
+    columns = list(allowed_export_columns())
+    selected = rows.loc[:, columns]
+    records = [data_protection.redact_record(row) for row in selected.to_dict(orient="records")]
+    return pd.DataFrame.from_records(records, columns=columns)
 
 
 def _render_csv(rows, metadata_pairs: list[tuple[str, str]]) -> str:

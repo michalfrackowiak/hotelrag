@@ -107,15 +107,18 @@ authorization middleware that calls `authorization.current_principal()` and
 - With `AUTH_ENABLED=true`, roles/caller come **only** from verified identity
   claims via `current_principal()`. The `X-User-Role` header is ignored for
   authorization decisions and cannot escalate privileges.
-- With `AUTH_ENABLED=false`, the header selects a provisional development role;
+- With `AUTH_ENABLED=false` and `AUTHORIZATION_ENFORCED=false`, the header selects a provisional development role;
   this is explicitly not production security and must not be exposed to an
-  untrusted network.
+  untrusted network. The reverse pair (`AUTHORIZATION_ENFORCED=true` with
+  `AUTH_ENABLED=false`) is rejected at startup; if flags are changed at runtime,
+  the guard ignores both identity headers and pins the caller to viewer/anonymous
+  rather than granting a spoofed role.
 - Health, docs, OpenAPI, metrics, observability status and `/auth/me` remain
   public to the guard.
 - The existing `SYNTHETIC_DATA_ENABLED` check in `data_gen.py` remains a second
   gate after `data:generate`.
 
-To enable after D1 is signed off: set `AUTH_ENABLED=true` with a working JWT
+To enable after D1 is implemented (verified identity): set `AUTH_ENABLED=true` with a working JWT
 verifier and `AUTHORIZATION_ENFORCED=true`, then run the negative tests in
 `tests/test_route_guards.py` (spoofed role, wrong role, missing identity,
 public probes) before exposing the service.

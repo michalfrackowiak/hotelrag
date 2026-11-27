@@ -12,6 +12,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+import data_protection
 import pandas as pd
 import pytest
 from fastapi import FastAPI
@@ -70,6 +71,13 @@ def _csv_table(text: str) -> list[list[str]]:
     return [row for row in csv.reader(io.StringIO(text)) if row and row[0] != "#"]
 
 
+def _html_row_table(body: str) -> str:
+    """Isolate the row-level ``Filtered bookings`` table from an HTML report."""
+    match = re.search(r"<h2>Filtered bookings[^<]*</h2>(.*?)<h2>", body, re.DOTALL)
+    assert match is not None
+    return match.group(1)
+
+
 def _assert_error(response, status: int, code: str) -> dict:
     """Assert the unified safe error shape and return the decoded body."""
     assert response.status_code == status, response.text
@@ -107,10 +115,15 @@ def test_csv_export_has_metadata_header_and_only_filtered_rows(
     assert "cancellation_rate" in metadata["metric_definitions"]
     generated = datetime.fromisoformat(metadata["generated_at"])
     assert generated.tzinfo is not None
+    assert metadata["row_level_columns"] == ", ".join(export.allowed_export_columns())
+    assert "adr" not in metadata["row_level_columns"].split(", ")
+    assert "revenue" not in metadata["row_level_columns"].split(", ")
     assert metadata["row_limit"] == str(export.DEFAULT_MAX_ROWS)
 
     table = _csv_table(response.text)
-    assert table[0] == list(repository.ANALYTICAL_COLUMNS)
+    assert table[0] == list(export.allowed_export_columns())
+    assert "adr" not in table[0]
+    assert "revenue" not in table[0]
     data = table[1:]
     assert len(data) == 6  # six City Hotel rows in the golden fixture
     assert {row[0] for row in data} == {"City Hotel"}
@@ -134,7 +147,59 @@ def test_csv_export_handles_empty_result(client: TestClient, patch_rows) -> None
     response = client.post("/export", json={"format": "csv"})
 
     assert response.status_code == 200, response.text
-    assert _csv_table(response.text) == [list(repository.ANALYTICAL_COLUMNS)]
+    assert _csv_table(response.text) == [list(export.allowed_export_columns())]
+
+
+def test_csv_row_columns_are_derived_from_the_policy(client: TestClient, patch_rows) -> None:
+    """The export header follows exportable_columns(), not repository order alone."""
+    assert export.allowed_export_columns() == data_protection.export_columns(
+        repository.ANALYTICAL_COLUMNS
+    )
+    for name in ("adr", "revenue", "id", "arrival_date_day_of_month"):
+        assert name not in export.allowed_export_columns()
+
+    response = client.post("/export", json={"format": "csv"})
+    assert response.status_code == 200, response.text
+    assert set(_csv_table(response.text)[0]) == set(export.allowed_export_columns())
+
+
+def test_changed_policy_changes_csv_columns_and_rounds_reviewed_values(
+    client: TestClient, patch_rows, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A registry change takes effect without touching export.py."""
+    allowed = tuple(name for name in data_protection.exportable_columns() if name != "hotel")
+    monkeypatch.setattr(data_protection, "exportable_columns", lambda: (*allowed, "adr"))
+
+    assert "hotel" not in export.allowed_export_columns()
+    assert "adr" in export.allowed_export_columns()
+
+    rows = pd.DataFrame(
+        [
+            {
+                "hotel": "Resort Hotel",
+                "adr": 123.45,
+                "revenue": 999.0,
+                "is_canceled": 0,
+                "lead_time": 10,
+                "arrival_date_year": 2015,
+                "arrival_date_month": "July",
+                "stays_in_week_nights": 2,
+                "stays_in_weekend_nights": 0,
+                "country": "GBR",
+                "market_segment": "Transient",
+                "dataset_version": "dev",
+            }
+        ]
+    )
+    patch_rows(rows)
+
+    response = client.post("/export", json={"format": "csv"})
+    assert response.status_code == 200, response.text
+    table = _csv_table(response.text)
+    assert "hotel" not in table[0]
+    assert "adr" in table[0]
+    assert "123.45" not in response.text  # sensitive value is rounded by the policy
+    assert "120" in table[1][table[0].index("adr")]
 
 
 # --- HTML --------------------------------------------------------------------
@@ -199,6 +264,28 @@ def test_html_export_has_kpis_definitions_and_optional_static_chart_tables(
     assert "<script" not in with_charts.text.lower()
 
 
+def test_html_export_keeps_aggregate_kpis_without_row_level_sensitive_columns(
+    client: TestClient, patch_rows
+) -> None:
+    response = client.post("/export", json={"format": "html"})
+    assert response.status_code == 200, response.text
+    body = response.text
+
+    # Aggregates are allowed by the policy and still use the raw sensitive data.
+    for label in (
+        "Total revenue (EUR)",
+        "ADR (EUR per night)",
+        "RevPAR (EUR per available room)",
+    ):
+        assert f"<td>{label}</td>" in body
+    assert "2565.00" in body  # total revenue of the golden fixture
+
+    row_table = _html_row_table(body)
+    assert "<th>hotel</th>" in row_table
+    assert "<th>adr</th>" not in row_table
+    assert "<th>revenue</th>" not in row_table
+
+
 def test_html_export_reports_provenance_fields(client: TestClient, patch_rows) -> None:
     response = client.post(
         "/export",
@@ -213,6 +300,7 @@ def test_html_export_reports_provenance_fields(client: TestClient, patch_rows) -
     assert "generated_at" in body
     assert "GBR" in body
     assert "metric_definitions" in body
+    assert "row_level_columns" in body
     stamp = re.search(r"<dt>generated_at</dt><dd>([^<]+)</dd>", body)
     assert stamp is not None
     generated = datetime.fromisoformat(stamp.group(1))

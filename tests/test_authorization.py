@@ -261,6 +261,21 @@ def test_provisional_header_selects_role_and_caller_when_disabled() -> None:
     assert _resolve_principal(None, " " * 200).caller_id == "anonymous"
 
 
+def test_enforcement_ignores_spoofed_role_header_without_auth(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With enforcement on and auth off, a spoofed admin header grants nothing."""
+    monkeypatch.setattr(config.settings, "authorization_enforced", True)
+
+    principal = _resolve_principal("administrator", "attacker")
+
+    assert principal.role is Role.VIEWER
+    assert principal.caller_id == authz.ANONYMOUS_CALLER
+    assert principal.authenticated is False
+    assert not authz.has_permission(principal.role, Permission.EXPORT_CREATE)
+    assert not authz.has_permission(principal.role, Permission.IMPORT_ROLLBACK)
+
+
 def test_verified_claims_override_and_ignore_provisional_headers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

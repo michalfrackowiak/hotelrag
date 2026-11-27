@@ -7,8 +7,9 @@ tenant columns, repository reads apply only ``AnalyticsFilters``, the FAISS
 index is shared, and the owner keys used by the cache, conversations, saved
 views and feedback come from the client-supplied ``X-User-ID`` header. The
 helpers here make those seams explicit so the parent can wire verified identity
-later without a rewrite. Until ADR-0003 is signed off *and* every call site is
-wired, full multi-tenant isolation is NOT delivered; see
+later without a rewrite. ADR-0003 decided single-tenant v1 and multi-tenancy is
+out of scope; until a superseding decision and every call site is wired, full
+multi-tenant isolation is NOT delivered; see
 ``docs/TENANT_ISOLATION.md``.
 
 Safety rules:

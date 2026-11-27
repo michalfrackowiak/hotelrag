@@ -148,7 +148,7 @@ and under the configured `API_PREFIX` (`/api/v1` by default):
 
 Neither endpoint authenticates callers. Authentication (ADR-0001) is not
 implemented, so do not expose them publicly; place them behind the same
-network boundary as `/docs` until identity is signed off.
+network boundary as `/docs` until verified identity exists (D1).
 
 ## Dashboard example
 

@@ -140,7 +140,8 @@ connect timeouts instead of assuming a number.
 - [ ] Correlation: use the job id plus the originating `X-Request-ID` (if the
       job was triggered by an HTTP request) and `[correlation_id=...]` for
       listener-triggered rebuilds. Dead-letter replay must be an explicit
-      administrator action once identity/roles are signed off (ADR-0002).
+      administrator action once verified identity/roles exist (D1/D2; the
+      ADR-0002 matrix is approved).
 - [ ] Record retry/dead-letter rates and ownership; all thresholds remain
       **PROPOSED**. ADR-0005 is accepted for v1 as the in-process job boundary
       (D8, 2026-11-27); any move to a durable broker needs a new/superseding ADR.
@@ -159,9 +160,11 @@ connect timeouts instead of assuming a number.
 - [ ] Upload an oversized synthetic file (above the effective
       `min(MAX_REQUEST_BODY_BYTES, MAX_UPLOAD_BYTES, endpoint cap)` ceiling) and
       expect `413` / `payload_too_large`.
-- [ ] **Known gap:** `MODEL_DAILY_TOKEN_QUOTA` is disabled by default and is not
-      wired into `POST /api/v1/ask`; quota enforcement cannot be claimed here.
-      Record this as a finding for ADR-0002 rather than a passed check.
+- [ ] `MODEL_DAILY_TOKEN_QUOTA` **is** wired into `POST /api/v1/ask` via the
+      quota decision in `backend/rag.py`, but `0` disables it by default and the
+      count is an **estimate only**, not a billed token figure. With a spoofable
+      `X-User-ID` header this bounds accidental abuse only, so record it as an
+      estimate-only caveat (and a D1 prerequisite), not as passed enforcement.
 - [ ] Record status mix and `Retry-After` values; no limit is approved and no
       result is **measured** until identity is trustworthy and a run exists.
       See [`../ABUSE_CONTROLS.md`](../ABUSE_CONTROLS.md) for the current contract.

@@ -7,6 +7,7 @@ Session semantics are checked directly through ``SessionStore`` and through
 import re
 from datetime import UTC, datetime, timedelta
 
+import identity
 import pytest
 from fastapi.testclient import TestClient
 
@@ -228,3 +229,153 @@ def test_invalid_session_id_returns_unified_422(client: TestClient, session_id: 
     assert set(body) == _ERROR_BODY_KEYS
     assert body["code"] == "validation_error"
     assert "session_id" in body["detail"]
+
+
+# ---------------------------------------------------------------------------
+# U0 session ownership regressions
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def shared_store(
+    monkeypatch: pytest.MonkeyPatch,
+) -> sessions.SessionStore:
+    """Use one store for both the chat and conversation-management routers."""
+    fresh = sessions.SessionStore(ttl_minutes=60)
+    monkeypatch.setattr(rag, "session_store", fresh)
+    monkeypatch.setattr(sessions, "session_store", fresh)
+    return fresh
+
+
+def test_ask_session_is_owned_and_listed_in_conversations(
+    client: TestClient,
+    shared_store: sessions.SessionStore,
+    chain: _RecordingChain,
+) -> None:
+    response = client.post(
+        f"{_API}/ask",
+        headers={"X-User-ID": "alice"},
+        json={"question": _ALPHA_QUESTION, "session_id": "alice-chat"},
+    )
+
+    assert response.status_code == 200
+    assert shared_store.get_history("alice-chat", owner="alice")[0]["content"] == _ALPHA_QUESTION
+    listed = client.get(f"{_API}/conversations", headers={"X-User-ID": "alice"})
+    assert [item["id"] for item in listed.json()["sessions"]] == ["alice-chat"]
+    assert client.get(f"{_API}/conversations", headers={"X-User-ID": "bob"}).json() == {
+        "sessions": []
+    }
+
+
+def test_ask_prefers_a_verified_subject_over_the_provisional_header(
+    client: TestClient,
+    shared_store: sessions.SessionStore,
+    chain: _RecordingChain,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With verified identity available, a spoofed X-User-ID cannot own a chat."""
+    monkeypatch.setattr(config.settings, "auth_enabled", True)
+
+    async def _verified(authorization: str | None) -> identity.IdentityContext:
+        return identity.IdentityContext(subject="verified-user", authenticated=True)
+
+    monkeypatch.setattr(sessions.identity, "current_identity", _verified)
+
+    headers = {"X-User-ID": "spoof", "Authorization": "Bearer fake-token"}
+    response = client.post(
+        f"{_API}/ask",
+        headers=headers,
+        json={"question": _ALPHA_QUESTION, "session_id": "verified-chat"},
+    )
+
+    assert response.status_code == 200
+    assert [item.id for item in shared_store.list_sessions("verified-user")] == ["verified-chat"]
+    assert shared_store.list_sessions("spoof") == []
+    # The shared resolver means /conversations sees the same verified owner.
+    listed = client.get(f"{_API}/conversations", headers=headers)
+    assert listed.status_code == 200
+    assert [item["id"] for item in listed.json()["sessions"]] == ["verified-chat"]
+    assert listed.json()["sessions"][0]["owner"] == "verified-user"
+
+
+def test_ask_with_an_invalid_token_fails_closed_without_header_fallback(
+    client: TestClient,
+    shared_store: sessions.SessionStore,
+    chain: _RecordingChain,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A verified-auth failure must never create a header-owned session."""
+    monkeypatch.setattr(config.settings, "auth_enabled", True)
+    secret_token = "invalid-token-SENSITIVE"
+
+    response = client.post(
+        f"{_API}/ask",
+        headers={"X-User-ID": "spoof", "Authorization": f"Bearer {secret_token}"},
+        json={"question": _ALPHA_QUESTION, "session_id": "attacker-chat"},
+    )
+
+    assert response.status_code == 401
+    body = response.json()
+    assert set(body) == _ERROR_BODY_KEYS
+    assert body["code"] == "unauthorized"
+    assert secret_token not in response.text
+    assert shared_store.list_sessions("spoof") == []
+    assert shared_store.list_sessions("anonymous") == []
+    assert chain.calls == []
+
+    conversations = client.get(
+        f"{_API}/conversations", headers={"X-User-ID": "spoof", "Authorization": "Bearer bad"}
+    )
+    assert conversations.status_code == 401
+
+
+def test_ask_with_a_foreign_session_id_returns_404_without_touching_history(
+    client: TestClient,
+    shared_store: sessions.SessionStore,
+    chain: _RecordingChain,
+) -> None:
+    created = client.post(
+        f"{_API}/ask",
+        headers={"X-User-ID": "alice"},
+        json={"question": _ALPHA_QUESTION, "session_id": "alice-chat"},
+    )
+    assert created.status_code == 200
+    original = list(shared_store.get_history("alice-chat", owner="alice"))
+
+    hijack = client.post(
+        f"{_API}/ask",
+        headers={"X-User-ID": "bob"},
+        json={"question": _BETA_QUESTION, "session_id": "alice-chat"},
+    )
+
+    assert hijack.status_code == 404
+    body = hijack.json()
+    assert set(body) == _ERROR_BODY_KEYS
+    assert body["code"] == "not_found"
+    assert _BETA_QUESTION not in str(original)
+    assert shared_store.get_history("alice-chat", owner="alice") == original
+    assert len(chain.calls) == 1  # a denied session never touches the model
+
+
+def test_delete_session_is_owner_scoped(
+    client: TestClient,
+    shared_store: sessions.SessionStore,
+    chain: _RecordingChain,
+) -> None:
+    created = client.post(
+        f"{_API}/ask",
+        headers={"X-User-ID": "alice"},
+        json={"question": _ALPHA_QUESTION, "session_id": "alice-chat"},
+    )
+    assert created.status_code == 200
+
+    foreign = client.delete(f"{_API}/sessions/alice-chat", headers={"X-User-ID": "bob"})
+    assert foreign.status_code == 404
+    assert set(foreign.json()) == _ERROR_BODY_KEYS
+    assert foreign.json()["code"] == "not_found"
+    assert shared_store.get_history("alice-chat", owner="alice")
+
+    owned = client.delete(f"{_API}/sessions/alice-chat", headers={"X-User-ID": "alice"})
+    assert owned.status_code == 200
+    assert owned.json() == {"deleted": True}
+    assert shared_store.get_history("alice-chat") == []

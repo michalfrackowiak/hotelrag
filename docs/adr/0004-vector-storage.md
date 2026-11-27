@@ -1,6 +1,6 @@
 # ADR-0004: Vector storage (local FAISS vs dedicated vector DB)
 
-- **Status:** accepted for v0.2/v0.3, with re-evaluation trigger
+- **Status:** accepted for v1 — local FAISS, no scale-out (D6, 2026-11-27), with re-evaluation trigger
 - **Date:** 2026-11-25
 - **Deciders:** architecture baseline; revisit with measured evidence
 - **Roadmap reference:** Phase 2 "Index reliability", Phase 4 "Scale-out options" (P2)
@@ -12,7 +12,7 @@ The current retrieval stack is local FAISS via `langchain_community.vectorstores
 `OllamaEmbeddings` (`nomic-embed-text:latest`) and rebuilds the entire index with
 `FAISS.from_texts(...)`, then persists it to `settings.faiss_index_dir` (default
 `faiss_index`, gitignored) via `save_local`. The index is an `IndexFlatL2` store,
-so retrieval scores are L2 distances where lower is better; `RETRIEVAL_K` is
+so retrieval scores are L2 distances where lower is better; `RAG_RETRIEVAL_K` is
 currently 4. The in-process globals `vector_store` and `qa_chain` are cleared on
 shutdown, and startup fails loudly if the index cannot be initialized.
 
@@ -23,13 +23,13 @@ reach 1.0 at every k, but that is an **oracle upper bound** built from expected
 metadata and golden-fixture aggregates, not production retrieval. The report
 explicitly states that these are not real-embedding results and that production
 retrieval must not change until confirmed with real Ollama embeddings. The eval
-set itself (`evals/VERSION.md`) still requires human sign-off before it is used
-as a quality gate.
+set itself (`evals/VERSION.md`) passes mechanical checks only; owner approval
+(D4) is still required before it is used as a quality gate.
 
-The roadmap's Phase 2 "Index reliability" item (configurable location, atomic
-replacement, concurrency protection, corruption/stale recovery) is still open;
-Phase 4 lists dedicated vector search as a P2 scale-out option "only when
-measurements justify them."
+The Phase 2 "Index reliability" item (configurable location, atomic replacement,
+concurrency protection, corruption/stale recovery) is shipped. Phase 4 lists
+dedicated vector search as a P2 option, but D6 accepted no scale-out for v1;
+gate thresholds stay PROPOSED.
 
 ## Decision
 
@@ -48,15 +48,17 @@ Retrieval configuration improvements (metadata filtering, hybrid scoring,
 and a populated index confirms them on the reviewed eval set. The offline proxy
 numbers are evidence of the shape of the trade-off, not a production result.
 
-This decision is accepted for the stated releases, not permanent.
+This decision is accepted for v1 (D6, 2026-11-27): local FAISS, no scale-out.
+Any change requires a new/superseding ADR.
 
 ## Consequences
 
 - Local FAISS keeps the stack small: no new service in `docker-compose.yml`, no
   separate credentials, and the same volume/filesystem assumptions as today.
-- Index rebuilds are currently full rebuilds and in-process; without atomic
-  replacement and locking, concurrent requests can observe an inconsistent
-  index. That gap must be closed before relying on the index in production.
+- Index rebuilds are in-process with atomic directory swap and a process-wide
+  lock (`RAG_INDEX_LOCK_TIMEOUT_SECONDS`); `RAG_INDEX_RECOVERY_MODE` chooses
+  rebuild or fail for a missing/corrupt/stale index, and startup fails loudly
+  when it cannot be initialized. No external vector store is deployed (D6).
 - The index is shared by all callers today; if ADR-0003 enables multi-tenancy,
   the index needs tenant metadata filtering or per-tenant indexes.
 - A dedicated vector DB would add operational cost and a new failure mode, so
@@ -67,20 +69,21 @@ This decision is accepted for the stated releases, not permanent.
 Revisit this ADR (and write a superseding record if the decision changes) when
 **any** of the following is observed:
 
-- A real-embedding run on the human-reviewed eval set shows retrieval quality
-  below the roadmap targets (Recall@5 ≥ 85%, grounding ≥ 90%) that cannot be
-  fixed with metadata filtering or hybrid scoring.
+- A real-embedding run on the eval set (mechanical checks only; owner approval
+  pending — D4) shows retrieval quality below the **PROPOSED** targets
+  (Recall@5 ≥ 85%, grounding ≥ 90%) that cannot be fixed with metadata filtering
+  or hybrid scoring.
 - Measured index size, rebuild time, or concurrent query load (capacity
   validation in Phase 4) exceeds what a single local index can serve.
 - Multi-tenant or high-availability requirements make a shared local index
   unsafe or impractical.
 
-## Human input required
+## Decision recorded; prerequisites for reopening it
 
-None to keep the current local-FAISS decision for v0.2/v0.3. Human sign-off of
-the eval set and a real-embedding measurement are required **before changing
-production retrieval or migrating storage**, as documented in
-`docs/RETRIEVAL_EXPERIMENTS.md` and `evals/VERSION.md`.
+No decision is needed to keep local FAISS for v1 (D6). Reopening the storage or
+retrieval choice requires owner approval of measured evidence, a real-embedding
+run on a human-approved eval set, and a superseding ADR (D4/D6); the offline
+proxy results in `docs/RETRIEVAL_EXPERIMENTS.md` are not such evidence.
 
 ## Alternatives considered
 

@@ -1,12 +1,12 @@
 # Hotel RAG Product and Engineering Roadmap
 
-> **Status:** Proposed
+> **Status:** Proposed — phases 0–3 shipped; Phase 4 controls are scaffolds/flags-off by decision
 >
 > **Planning horizon:** 12 months
 >
-> **Last updated:** 2026-11-24
+> **Last updated:** 2026-11-27
 >
-> **Current stage:** Local prototype
+> **Current stage:** Phases 0–3 delivered; Phase 4 enforcement deferred (D1–D8, [DECISIONS.md](DECISIONS.md))
 
 This roadmap turns the existing hotel booking analytics and question-answering prototype into a secure, reliable, evidence-grounded product. It prioritizes correctness and reproducibility before advanced AI features.
 
@@ -32,7 +32,12 @@ Enable hotel teams to explore booking performance, ask natural-language question
 
 ## 2. Current baseline
 
-The repository currently provides:
+> This section records the **pre-roadmap prototype** that phases 0–3 set out to
+> replace; it is the historical starting point, not a description of the tree
+> today. Checkbox status below and the deferrals in
+> [DECISIONS.md](DECISIONS.md) are authoritative.
+
+The prototype provided:
 
 - FastAPI endpoints for analytics, generated booking records, health checks, and question answering.
 - Seven Plotly analytics views presented through Streamlit.
@@ -41,7 +46,7 @@ The repository currently provides:
 - Local Ollama generation with `phi4` and embeddings with `nomic-embed-text`.
 - A single chat interface and a development-oriented random booking generator.
 
-The main constraints affecting prioritization are:
+The constraints that shaped those priorities were:
 
 - Manual setup, unpinned dependencies, and no automated test or CI setup.
 - Hardcoded database configuration and permissive development CORS settings.
@@ -50,6 +55,13 @@ The main constraints affecting prioritization are:
 - Duplicated analytics logic between dashboard and RAG code.
 - Prototype health reporting, exception handling, listener lifecycle, and frontend request handling.
 - No golden analytics fixtures or RAG evaluation set.
+
+Since that baseline, phases 0–3 have shipped validated configuration, Alembic
+migrations and Compose profiles, CI, a shared metric layer with golden fixtures,
+bounded session history, citations and a deterministic refusal gate, a 110-case
+evaluation set, filter/compare/import/view/export/feedback/chat-sources
+endpoints, and in-process observability. Phase 4 items are scaffolds or approved
+policy with enforcement deferred by D1–D8; see §5 Phase 4.
 
 ## 3. Priorities and release sequence
 
@@ -138,18 +150,18 @@ Dates are planning ranges, not commitments. A phase exits only when its acceptan
 - [x] **P0 — Grounded responses:** Return answer citations containing metric, source dataset/version, time period, filters, and supporting values.
 - [x] **P0 — Safe behavior:** Reject ambiguous or unsupported questions, request clarification when needed, and never invent unavailable figures.
 - [x] **P1 — Retrieval evaluation:** Create a versioned evaluation set of representative questions, expected metrics, filters, source rows/aggregates, and acceptable answers.
-- [x] **P1 — Retrieval improvements:** Compare metadata filtering, hybrid lexical/vector retrieval, reranking, and different `k` values using measured results.
+- [x] **P1 — Retrieval improvements:** Compare metadata filtering, hybrid lexical/vector retrieval, reranking, and different `k` values using **offline proxy** results (scaffold/experiment only, not real-embedding measurements — D5/D6).
 - [x] **P1 — Index reliability:** Make index location configurable, use atomic index replacement and concurrency protection, and test recovery from corrupted or stale indexes.
 - [x] **P1 — Incremental updates:** Recompute only affected aggregates where practical; debounce bursts of database notifications.
 - [x] **P1 — Provider abstraction:** Configure model names, embedding dimensions, temperature, timeouts, retries, and token limits without code changes.
 
 **Exit criteria**
 
-- Equivalent dashboard and chat calculations agree on **100% of golden analytics cases**.
-- Analytical answers include verifiable provenance/citations for **100% of evaluation cases that contain numeric claims**.
-- Establish at least **100 reviewed evaluation questions** spanning metrics, periods, filters, ambiguity, and unsupported requests.
-- Initial quality targets on the approved evaluation set: **≥85% retrieval Recall@5**, **≥90% grounded-answer score**, and **≥95% correct refusal/clarification behavior**.
-- Separate chat sessions cannot read or influence one another in automated tests.
+- Equivalent dashboard and chat calculations agree on **100% of golden analytics cases** — **PROPOSED target**; golden-fixture tests exist, but no release gate publishes a measured agreement figure.
+- Analytical answers include verifiable provenance/citations for **100% of evaluation cases that contain numeric claims** — **PROPOSED target**, not measured; no real-model evaluation runs in CI.
+- Establish at least **100 reviewed evaluation questions** spanning metrics, periods, filters, ambiguity, and unsupported requests — the versioned set exists (110 cases), but `review_status: "reviewed"` is a **mechanical check**, not human sign-off.
+- Initial quality targets on the evaluation set: **≥85% retrieval Recall@5**, **≥90% grounded-answer score**, and **≥95% correct refusal/clarification behavior** — all **PROPOSED and unmeasured**; the offline report fields are `null`/`not_measured` and require owner approval (D4/D5) before any gate.
+- Separate chat sessions cannot read or influence one another in automated tests — covered for the in-memory store; owner-scoped access on `/ask` is being wired under D1/D2 and is not claimed here.
 
 ### Phase 3 — User features and team workflows
 
@@ -184,30 +196,35 @@ Dates are planning ranges, not commitments. A phase exits only when its acceptan
 
 **Objective:** Operate the application securely and predictably for real teams.
 
+> Phase 4 boxes record **scaffolding and approved policy**, not production
+> enforcement. `[x]` means the seam/policy exists; `[ ]` means the capability
+> was never implemented. Every deferral is governed by D1–D8 in
+> [DECISIONS.md](DECISIONS.md), and no flag has been flipped.
+
 #### Security and administration
 
-- [x] **P0 — Identity:** Integrate OIDC/OAuth2 or a managed identity provider; support MFA through the identity provider.
-- [x] **P0 — Authorization:** Add viewer, analyst, and administrator roles; enforce permissions on every query, export, mutation, and shared object.
-- [x] **P0 — Tenant isolation:** If multiple properties or organizations share a deployment, enforce organization/property scoping in database queries, caches, indexes, conversations, and exports.
-- [x] **P0 — Data protection:** Classify fields, minimize PII, define retention/deletion policies, encrypt transport/backups, and use managed secrets.
-- [x] **P1 — Abuse controls:** Add authentication-aware rate limits, upload limits, model-cost/token quotas, and audit logs for administrative actions.
+- [ ] **P0 — Identity:** Integrate OIDC/OAuth2 or a managed identity provider; support MFA through the identity provider. Scaffold only (`AUTH_ENABLED=false`, `JWKSVerifier` rejects every token) — deferred (D1).
+- [x] **P0 — Authorization:** Approved viewer/analyst/administrator matrix and opt-in middleware scaffold; **not enforced** (`AUTHORIZATION_ENFORCED=false`, object ownership unwired — D1/D2).
+- [ ] **P0 — Tenant isolation:** Enforce organization/property scoping in queries, caches, indexes, conversations and exports. Single-tenant for v1; migration `0004` and `tenancy.py` are inert seams (`TENANT_ISOLATION_ENFORCED=false` — D3).
+- [x] **P0 — Data protection:** Field classification, minimization and retention policy are approved; **implementation pending** — no managed secrets, TLS, encrypted backups, deletion job or legal hold (D7).
+- [x] **P1 — Abuse controls:** Rate-limit/upload/token-quota/audit scaffolding shipped; keys on provisional `X-User-ID`, token quota is estimate-only and disabled by default, not authentication (D1).
 
 #### Reliability and performance
 
-- [x] **P1 — Background work:** Move imports, notifications, indexing, and report generation to durable jobs with retries, backoff, idempotency, and dead-letter handling.
-- [x] **P1 — Data performance:** Profile SQL and Pandas paths, add appropriate indexes, push aggregations to PostgreSQL, and paginate row-level results.
-- [x] **P1 — Caching:** Cache filter-aware analytical results with explicit invalidation and tenant isolation; never cache one user's authorization decision for another.
-- [x] **P1 — Observability:** Add structured logs, metrics, traces, dashboards, alert rules, and correlation across API, jobs, database, retrieval, and model calls.
-- [x] **P1 — Resilience:** Add health probes, graceful shutdown, backups, restore drills, migration rollback procedures, and documented incident response.
-- [x] **P1 — Capacity validation:** Load-test agreed dataset sizes and concurrent-user targets; test database, model, and worker failures.
-- [x] **P2 — Scale-out options:** Evaluate dedicated vector search, read replicas, object storage, and remote model providers only when measurements justify them.
+- [ ] **P1 — Background work:** Move imports, notifications, indexing, and report generation to durable jobs with retries, backoff, idempotency, and dead-letter handling. In-process queue only; persistence off, no broker or worker (D8).
+- [x] **P1 — Data performance:** Indexes and SQL aggregation helpers shipped; full pagination/profiling and capacity targets are unmeasured (D4).
+- [x] **P1 — Caching:** Filter/scope-aware in-process cache with invalidation hooks in `data_gen.py`/`imports.py`; tenant isolation is inert and no authorization decision is cached (D3).
+- [x] **P1 — Observability:** In-process logs, counters and histogram only; no collector, dashboards or monitored alerts — thresholds PROPOSED (D4).
+- [x] **P1 — Resilience:** Health probes, graceful shutdown, backup/restore and rollback **procedures** documented; no drill has been executed or evidenced (D4).
+- [ ] **P1 — Capacity validation:** Load-test agreed dataset sizes and concurrent-user targets; test database, model, and worker failures. No load test run; all capacity numbers PROPOSED (D4).
+- [ ] **P2 — Scale-out options:** No scale-out for v1 (local FAISS, single Postgres, named volumes, Ollama — D6); dedicated vector search, replicas, object storage and remote providers require a superseding decision.
 
 **v1.0 exit criteria**
 
-- Threat modeling and authorization tests cover cross-user and cross-tenant access attempts.
-- Backup restoration and rollback procedures pass a staged disaster-recovery exercise.
-- SLOs are documented and monitored: **99.9% monthly API availability**, with latency budgets based on Phase 1 baselines and agreed production hardware.
-- No open critical/high security findings; operational runbooks cover deployment, rollback, indexing, model outage, and data restoration.
+- Threat modeling and authorization tests cover cross-user and cross-tenant access attempts — **not met**: enforcement gated on D1–D3.
+- Backup restoration and rollback procedures pass a staged disaster-recovery exercise — **not met**: procedures documented, no recorded drill (D4).
+- SLOs are documented: **99.9% monthly API availability** is a **PROPOSED, unmonitored target** with no measured baseline, agreed hardware snapshot or named owner (D4); latency budgets are likewise PROPOSED.
+- No open critical/high security findings; operational runbooks cover deployment, rollback, indexing, model outage, and data restoration — **not met**: findings remain open, runbooks partial.
 
 ### Phase 5 — Extensions and advanced intelligence
 
@@ -247,19 +264,25 @@ These items are candidates, not automatic commitments. Prioritize them using use
 
 Baselines must be captured in Phase 1. Targets apply to the agreed reference dataset, hardware, and production workload.
 
-| Category | Metric | Target |
-|---|---|---:|
-| Correctness | Golden analytics agreement across dashboard, exports, and RAG | **100%** |
-| Retrieval | Recall@5 on the approved evaluation set | **≥85%** |
-| Grounding | Answers supported by cited analytical evidence | **≥90%** |
-| Transparency | Numeric analytical claims with usable provenance | **100%** |
-| Safe behavior | Correct refusal or clarification for unsupported/ambiguous questions | **≥95%** |
-| Isolation | Cross-session and cross-tenant data exposure incidents | **0** |
-| Quality | Backend business-logic test coverage | **≥80%** |
-| Reliability | Production monthly API availability | **≥99.9%** |
-| Recovery | Backup restoration and rollback exercises | **Passed before v1.0** |
-| User value | Users completing the import → analyze → ask → export workflow | **≥90% in usability testing** |
-| Feedback | Helpful-answer rating after citation and filtering features | **≥4/5**, monitored by question category |
+> **Status:** every target below is **PROPOSED and unmeasured** unless a
+> recorded owner decision says otherwise (D4). These are design targets, not
+> achieved results: no quality gate, SLO monitor, drill or usability study has
+> produced these numbers. The evaluation set passes mechanical checks only,
+> not human sign-off.
+
+| Category | Metric | Target (status) |
+|---|---|---|
+| Correctness | Golden analytics agreement across dashboard, exports, and RAG | **100%** — PROPOSED; golden-fixture tests exist, no measured gate |
+| Retrieval | Recall@5 on the evaluation set | **≥85%** — PROPOSED; `null`/not_measured |
+| Grounding | Answers supported by cited analytical evidence | **≥90%** — PROPOSED; not measured |
+| Transparency | Numeric analytical claims with usable provenance | **100%** — PROPOSED; not measured |
+| Safe behavior | Correct refusal or clarification for unsupported/ambiguous questions | **≥95%** — PROPOSED; not measured |
+| Isolation | Cross-session and cross-tenant data exposure incidents | **0** — PROPOSED; enforcement deferred (D1–D3) |
+| Quality | Backend business-logic test coverage | **≥80%** — configured but not enforced in CI, not met |
+| Reliability | Production monthly API availability | **≥99.9%** — PROPOSED, **not monitored**, no baseline (D4) |
+| Recovery | Backup restoration and rollback exercises | **Passed before v1.0** — not evidenced; no drill recorded (D4) |
+| User value | Users completing the import → analyze → ask → export workflow | **≥90% in usability testing** — PROPOSED; no study |
+| Feedback | Helpful-answer rating after citation and filtering features | **≥4/5** — PROPOSED; not measured |
 
 Quality targets should be evaluated by data slice, not only as global averages. A release that improves average quality while regressing a critical hotel, period, language, or question category requires an explicit review.
 
@@ -295,10 +318,13 @@ A roadmap item is complete only when:
 
 1. Acceptance criteria and relevant documentation are updated.
 2. Unit/integration tests and CI checks pass; security-sensitive paths include negative tests.
-3. Analytics changes pass golden-data checks; RAG changes record evaluation results.
+3. Analytics changes pass golden-data checks; RAG changes record evaluation results (offline/proxy results labelled as such; quality thresholds stay PROPOSED until owner-approved — D4).
 4. Configuration, migration, observability, and rollback impacts are addressed.
 5. User-facing changes include accessible loading, empty, error, and success states.
 6. No secrets or unnecessary personal data enter logs, test fixtures, evaluation data, or commits.
+
+Passing these checks does not flip a deferred enforcement flag or turn a
+PROPOSED number into an approved one (D1–D8).
 
 ### Review cadence
 

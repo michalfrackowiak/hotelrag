@@ -60,7 +60,7 @@ Production is not enabled by flipping a single flag: each flip below has mandato
 | D2 | Authorization | viewer/analyst/admin matrix, role claim name, admin assigner, `generate-data` exposure | Keep approved 3-role deny-by-default matrix; admin-only `generate-data`, disabled in prod | Matrix sign-off received; role claim name; who assigns admin; delete-other-user rule | [ADR-0002](docs/adr/0002-authorization-and-roles.md) | Yes — route gating | DECIDED — matrix approved; enforcement deferred until D1 |
 | D3 | Tenancy | Multi-tenancy in scope? tenant claim, property semantics, cross-tenant benchmarking | Single-tenant now, tenant-ready schema seam; no header-derived scope | Scope decision; `<TENANT_CLAIM>`, ID format, property semantics, benchmarking plan, index layout | [ADR-0003](docs/adr/0003-tenant-isolation.md) | Yes if multi-tenant | DECIDED — single-tenant for v1; multi-tenancy out of scope |
 | D4 | Capacity / SLO | Production hardware, dataset size, concurrency/RPS, latency budgets, 99.9% error-budget window, load-test owner | Keep current stack; approve inputs and confirm/replace **PROPOSED** budgets only after measured runs | Hardware spec, dataset tier, peak concurrency/RPS, latency budgets, observation window, named load-test owner | No ADR — [CAPACITY_PLAN.md](docs/capacity/CAPACITY_PLAN.md), [DECISION_GATES.md](docs/scaleout/DECISION_GATES.md) | Yes — v1.0 exit criteria | DECIDED — keep all targets PROPOSED; no numbers approved |
-| D5 | Providers | Allowed model providers, prompt redaction/retention, token/cost quotas, fallback providers | Ollama-only until Gate 4 + ADR-0006 sign-off; keep Ollama mandatory fallback | Allowed providers & classifications, redaction approver, quotas/rate limits, fallback requirement | [ADR-0006](docs/adr/0006-model-provider-abstraction.md), [ADR-0010](docs/adr/0010-remote-model-providers.md) | Yes for any remote provider | DECIDED — local Ollama only; remote providers not permitted |
+| D5 | Providers | Allowed model providers, prompt redaction/retention, token/cost quotas, fallback providers | Ollama-only for v1 (ADR-0006 accepted, D5); keep Ollama mandatory fallback | Allowed providers & classifications, redaction approver, quotas/rate limits, fallback requirement | [ADR-0006](docs/adr/0006-model-provider-abstraction.md), [ADR-0010](docs/adr/0010-remote-model-providers.md) | Yes for any remote provider | DECIDED — local Ollama only; remote providers not permitted |
 | D6 | Storage / scale-out | Dedicated vector DB threshold, replica stale-read tolerance, object-storage classification/egress, remote-provider policy | Keep local FAISS / single Postgres / named volumes; no scale-out until gates pass | Confirm/replace Gate 1–4 thresholds; stale-read policy; data/egress policy; ops owners | [ADR-0004](docs/adr/0004-vector-storage.md), [ADR-0007](docs/adr/0007-dedicated-vector-search.md), [ADR-0008](docs/adr/0008-read-replicas.md), [ADR-0009](docs/adr/0009-object-storage.md), [ADR-0010](docs/adr/0010-remote-model-providers.md) | No scale-out flip in v1 | DECIDED — Option A accepted 2026-11-27: no scale-out for v1; gates stay PROPOSED |
 | D7 | Data protection | Retention values (PROPOSED at review; approved 2026-11-27), legal-hold owner, secret manager, TLS/termination, backup encryption | Approve (or replace) PROPOSED retention, managed secret store, TLS at edge and to Postgres, encrypted backups | Retention approvers per category, legal owner, secret manager + rotation/break-glass, TLS owner, key manager | No ADR — [DATA_PROTECTION.md](docs/DATA_PROTECTION.md), [RETENTION.md](docs/RETENTION.md) | Implementation pending | DECIDED — Option A accepted 2026-11-27; PROPOSED retention values approved |
 | D8 | Background jobs | Broker choice, job volume/SLO, delivery guarantees, dead-letter owner/retention | Keep in-process job boundary; choose broker only after volume/SLO inputs; at-least-once + idempotency + dead letter | Broker/service policy, volumes & latency targets, delivery guarantee, dead-letter owner/retention, payload data class | [ADR-0005](docs/adr/0005-background-jobs.md) | No broker in v1 | DECIDED — Option A accepted 2026-11-27: in-process boundary; broker after volume/SLO inputs |
@@ -158,9 +158,9 @@ concurrency/RPS and whether `/ask` latency is an SLO. No RPS number is approved 
 
 ### D5 — Providers (ADR-0006 / ADR-0010, Gate 4)
 
-- **Option A — Recommended: Ollama-only; no remote provider until Gate 4 and ADR-0006 are signed.**
+- **Option A — Recommended: Ollama-only; no remote provider (ADR-0006 accepted for v1, D5).**
   Keep `LLM_PROVIDER=ollama`; keep Ollama as mandatory local fallback; approve and wire
-  `MODEL_DAILY_TOKEN_QUOTA` (currently `0` and not wired into `/ask`) and rate limits. No prompt or
+  `MODEL_DAILY_TOKEN_QUOTA` (currently `0`, which disables it; it **is** wired into `/ask` as an **estimate-only** guard via `backend/rag.py`, not a billed token count) and rate limits. No prompt or
   context leaves the machine today.
 - **Option B — Allow named managed providers for approved data classifications** (`<PROVIDER_NAME>`,
   `<DATA_CLASSIFICATION>`), with redaction/privacy review, real-model eval on the signed-off set,
@@ -296,8 +296,9 @@ designed. Do not flip a flag until its negative tests pass on a disposable stack
    - Negative tests: Recall@5/grounding/refusal non-regression on the reviewed set; citation and
      provenance equivalence; score direction verified; rollback to the previous `k`/index succeeds.
 
-6. **After D5 + Gate 4 — provider changes.** Do **not** broaden `LLM_PROVIDER` (accepts only
-   `ollama`) until ADR-0006 is signed. Then set `<PROVIDER_NAME>` and approved quotas/rate limits.
+6. **Provider changes — none approved in v1 (D5).** Do **not** broaden `LLM_PROVIDER` (accepts only
+   `ollama`); ADR-0006 is accepted for v1 as Ollama-only. A future provider needs a new/superseding
+   ADR plus Gate 4 evidence, then `<PROVIDER_NAME>` and approved quotas/rate limits.
    - Negative tests: G4.1 and G4.5 pass (zero secrets/PII in prompts); no evaluation regression;
      behavioral invariants (safety gate, citations, sessions, atomic swap, failure propagation)
      unchanged; tested rollback to Ollama; provider score semantics verified.

@@ -225,7 +225,8 @@ async def generate_comparison(request: ComparisonRequest) -> dict:
 # This is registered FIRST, making it the innermost user middleware: request-id
 # and CORS wrap it, and the body-size check below runs before rate limiting, so
 # an oversized request still receives the established unified 413 response.
-# Identity is provisional (ADR-0002 is not signed off); see docs/ABUSE_CONTROLS.md.
+# Identity is provisional until verified identity (D1); the ADR-0002 matrix is
+# approved but enforcement is opt-in/off. See docs/ABUSE_CONTROLS.md.
 @app.middleware("http")
 async def enforce_rate_limit(request: Request, call_next):
     """Return a unified 429 when the caller exceeds the sliding-window limits."""
@@ -283,8 +284,10 @@ async def limit_request_body_size(request: Request, call_next):
 # -> permission map instead of per-router include_router(dependencies=[...]).
 # Routers mix permissions per endpoint and only main.py may be edited; a single
 # router-level dependency cannot express that matrix. current_principal() is
-# the single source of role/caller: with auth_enabled=True it ignores
-# X-User-Role and derives everything from verified identity claims.
+# the single source of role/caller: it ignores X-User-Role whenever enforcement
+# is active (with auth_enabled=True roles come only from verified claims; with
+# auth_enabled=False the unverified caller is pinned to viewer). Startup also
+# refuses AUTHORIZATION_ENFORCED=true without AUTH_ENABLED=true.
 @app.middleware("http")
 async def enforce_authorization_opt_in(request: Request, call_next):
     """Gate protected endpoints when AUTHORIZATION_ENFORCED=true; fail closed."""
@@ -564,16 +567,6 @@ def rate_limited_response(request_id: str | None = None) -> JSONResponse:
     return error_response(
         detail=abuse.RATE_LIMIT_DETAIL,
         code="rate_limited",
-        status_code=429,
-        request_id=request_id or new_request_id(),
-    )
-
-
-def quota_exceeded_response(request_id: str | None = None) -> JSONResponse:
-    """Safe 429 for /ask-style token-quota checks (identity still provisional)."""
-    return error_response(
-        detail=abuse.QUOTA_EXCEEDED_DETAIL,
-        code="quota_exceeded",
         status_code=429,
         request_id=request_id or new_request_id(),
     )

@@ -21,9 +21,11 @@ without writing; `--truncate` is explicitly opt-in and logged as a warning.
 
 The HTTP generator keeps its `/generate-data` path for backwards compatibility,
 but its handler is now named `generate_synthetic_record` to make its nature
-explicit. **Do not use it for production ingestion.** A planned CSV import
-endpoint (Phase 3 "CSV import") should follow the same validation and mutation
-authorization rules described below.
+explicit. **Do not use it for production ingestion.** The HTTP CSV import
+endpoints (`/api/v1/imports/preview`, `/api/v1/imports`,
+`/api/v1/imports/{import_id}`, `/api/v1/imports/{import_id}/rollback`) ship with
+validation, duplicate detection, dry runs, history and rollback; they apply the
+same validation and mutation authorization rules described below.
 
 ## 2. Enabling synthetic generation locally
 
@@ -54,13 +56,14 @@ curl -X POST http://localhost:8000/api/v1/generate-data \
   -H "X-User-Role: administrator"
 ```
 
-> **TODO (ADR-0002):** `X-User-Role` is a *temporary* placeholder. The signed-off
-> authorization decision is to derive viewer/analyst/administrator roles from
-> verified identity claims (OIDC/OAuth2 groups or a local subject-to-role
-> mapping), never from client-supplied request fields. Replace this header check
-> with the central authorization layer when [ADR-0002](adr/0002-authorization-and-roles.md)
-> is signed off, and extend it to every mutation and shared-object endpoint.
-> Until then, treat this as deny-by-default protection, not authentication.
+> **TODO (D1):** `X-User-Role` is a *temporary* placeholder. The approved
+> authorization decision ([ADR-0002](adr/0002-authorization-and-roles.md), D2)
+> is to derive viewer/analyst/administrator roles from verified identity claims
+> (OIDC/OAuth2 groups or a local subject-to-role mapping), never from
+> client-supplied request fields. Replace this header check with the central
+> authorization layer once verified identity exists (D1), and extend it to every
+> mutation and shared-object endpoint. Until then, treat this as
+> deny-by-default protection, not authentication.
 
 The browser frontend is not configured to send custom headers (its CORS policy
 allows only `Content-Type`), so this endpoint is intended for CLI/local use;
@@ -80,8 +83,8 @@ explicitly satisfies every gate:
 - configuration mistakes (for example an unset role) cannot silently expose a
   write path, and errors reveal nothing that helps an attacker.
 
-This matches the roadmap's least-privilege principle and the proposed role
-matrix in ADR-0002: anonymous callers are denied all protected endpoints, while
+This matches the roadmap's least-privilege principle and the approved role
+matrix in ADR-0002 (D2): anonymous callers are denied all protected endpoints, while
 health/liveness stays public. Negative tests for denied roles and for
 information leakage accompany the enabled/disabled paths in
 `tests/test_data_management.py`.

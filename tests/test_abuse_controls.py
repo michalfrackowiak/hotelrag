@@ -15,6 +15,8 @@ from fastapi.testclient import TestClient
 
 import config
 import main
+import rag
+import sessions
 
 
 class _FakeClock:
@@ -176,17 +178,16 @@ def test_token_quota_exceeded_and_resets_at_utc_midnight() -> None:
     assert after_reset.reset_at == (2 + 1) * 86_400.0
 
 
-def test_token_quota_zero_limit_disables_and_429_body_is_safe() -> None:
+def test_token_quota_zero_limit_disables_accounting() -> None:
     quota = abuse.TokenQuota(daily_token_limit=0, clock=_FakeClock())
     assert quota.check("caller", 100_000).allowed
 
     decision = abuse.check_model_quota("caller", "x" * 400, quota=quota)
     assert decision.allowed and decision.estimated_tokens == 100
 
-    response = main.quota_exceeded_response("req-1")
-    assert response.status_code == 429
-    assert json.loads(response.body) == abuse.quota_error("req-1")
-    assert json.loads(response.body)["code"] == "quota_exceeded"
+    # The /ask route owns the 429 body via abuse.quota_error; there is no
+    # second response builder in main to drift from it.
+    assert abuse.quota_error("req-1")["code"] == "quota_exceeded"
 
 
 # ---------------------------------------------------------------------------
@@ -315,3 +316,56 @@ def test_abuse_config_accepts_valid_bounds() -> None:
 def test_abuse_config_rejects_out_of_range_values(field: str, value: object) -> None:
     with pytest.raises(ValueError):
         _settings(**{field: value})
+
+
+# ---------------------------------------------------------------------------
+# U0 quota contract regression
+# ---------------------------------------------------------------------------
+
+
+def test_ask_quota_denial_returns_unified_429_and_records_refusal(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Quota exhaustion is detectable by clients, without echoing the question."""
+
+    class _UnusedQAChain:
+        def invoke(self, inputs: dict) -> dict[str, str]:
+            raise AssertionError("qa_chain invoked after quota denial")
+
+    store = sessions.SessionStore()
+    monkeypatch.setattr(rag, "session_store", store)
+    monkeypatch.setattr(rag, "qa_chain", _UnusedQAChain())
+
+    def _deny(prompt, answer="", *, caller=None, client_host=None):
+        return abuse.QuotaDecision(
+            allowed=False,
+            estimated_tokens=abuse.estimate_tokens(prompt, answer),
+            used=10,
+            limit=10,
+            reset_at=0.0,
+        )
+
+    monkeypatch.setattr(main, "token_quota_decision", _deny)
+    secret = "SECRET_MARKER_DO_NOT_ECHO"
+    response = client.post(
+        f"{config.settings.api_prefix}/ask",
+        json={"question": f"What was July revenue {secret}?"},
+        headers={"X-User-ID": "quota-user"},
+    )
+
+    assert response.status_code == 429
+    body = response.json()
+    assert set(body) == {"detail", "code", "request_id"}
+    assert body["code"] == "quota_exceeded"
+    assert body["detail"] == abuse.QUOTA_EXCEEDED_DETAIL
+    assert re.fullmatch(r"[0-9a-f]{32}", body["request_id"])
+    assert response.headers["X-Request-ID"] == body["request_id"]
+    assert secret not in response.text
+    assert "Traceback" not in response.text
+
+    session_id = store.list_sessions("quota-user")[0].id
+    messages = store.get_history(session_id, owner="quota-user")
+    assert [(message["role"], message["content"]) for message in messages] == [
+        ("user", f"What was July revenue {secret}?"),
+        ("ai", abuse.QUOTA_EXCEEDED_DETAIL),
+    ]

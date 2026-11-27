@@ -12,7 +12,7 @@ issuer, audience and expiry would be worse than no authentication at all.
 Only the standard library and dependencies already declared by the project are
 used. Enabling ``AUTH_ENABLED`` today will make ``/auth/me`` reject tokens with
 a fixed, honest message until a maintained JWT library and IdP details are
-supplied and signed off. See ``docs/AUTHENTICATION.md``.
+supplied as D1 implementation inputs. See ``docs/AUTHENTICATION.md``.
 """
 
 from __future__ import annotations
@@ -53,10 +53,20 @@ MAX_CLAIM_VALUE_LENGTH = 256
 # names and arbitrary provider claims stay out of responses and logs.
 SAFE_CLAIM_KEYS = frozenset(
     {
-        "sub", "roles", "groups", "scope", "scp", "iss", "aud", "jti",
+        "sub",
+        "roles",
+        "groups",
+        "scope",
+        "scp",
+        "iss",
+        "aud",
+        "jti",
         # Provisional tenant scope consumed by the opt-in tenant guard when a
         # verified identity layer supplies it. Never taken from request headers.
-        "tenant_id", "tenant", "property_id", "property",
+        "tenant_id",
+        "tenant",
+        "property_id",
+        "property",
     }
 )
 

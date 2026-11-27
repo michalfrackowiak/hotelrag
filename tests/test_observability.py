@@ -103,11 +103,92 @@ def test_registry_counts_gauges_and_histograms() -> None:
     assert histogram["min"] == 12.0
     assert histogram["max"] == 1200.0
     assert histogram["buckets"]["25"] == 1
-    assert histogram["buckets"]["2500"] == 1
+    # Buckets are cumulative: both observations (12 ms and 1200 ms) fit in 2500 ms.
+    assert histogram["buckets"]["2500"] == 2
     assert histogram["buckets"]["+Inf"] == 2
 
     registry.reset()
     assert registry.snapshot() == {}
+
+
+def test_histogram_buckets_are_cumulative_over_every_boundary() -> None:
+    """Each le bucket counts ALL observations <= le, not just its own band."""
+    registry = MetricRegistry()
+    values: tuple[float, ...] = (
+        0.5,
+        5.0,
+        5.5,
+        10.0,
+        10.5,
+        25.0,
+        25.5,
+        50.0,
+        50.5,
+        100.0,
+        100.5,
+        250.0,
+        250.5,
+        500.0,
+        500.5,
+        1000.0,
+        1000.5,
+        2500.0,
+        2500.5,
+        5000.0,
+        5000.5,
+        10000.0,
+        10000.5,
+    )
+    for value in values:
+        registry.observe("http_request_duration_ms", value)
+
+    histogram = registry.snapshot()["http_request_duration_ms"][0]
+    labels = [f"{boundary:g}" for boundary in observability.HISTOGRAM_BUCKETS_MS] + ["+Inf"]
+    counts = [histogram["buckets"][label] for label in labels]
+
+    expected = [
+        len(values) if label == "+Inf" else sum(1 for value in values if value <= float(label))
+        for label in labels
+    ]
+    assert counts == expected
+    # Cumulative buckets are non-decreasing, and +Inf equals the sample count.
+    assert counts == sorted(counts)
+    assert counts[-1] == histogram["count"] == len(values)
+    assert counts[-2] == 22  # one observation above the final finite boundary
+
+
+def test_histogram_quantile_style_estimates_are_monotonic() -> None:
+    """Prometheus-style linear interpolation uses the now-cumulative counts."""
+    registry = MetricRegistry()
+    for value in (1.0, 2.0, 3.0, 4.0, 5.0, 6.0):
+        registry.observe("http_request_duration_ms", value)
+    histogram = registry.snapshot()["http_request_duration_ms"][0]
+    buckets = histogram["buckets"]
+    labels = [f"{boundary:g}" for boundary in observability.HISTOGRAM_BUCKETS_MS] + ["+Inf"]
+
+    def quantile(fraction: float) -> float:
+        """Mirror histogram_quantile: uniform distribution inside one bucket."""
+        rank = fraction * histogram["count"]
+        lower_boundary = 0.0
+        lower_count = 0
+        for label in labels:
+            upper_count = buckets[label]
+            if upper_count < rank:
+                lower_boundary = float(label)
+                lower_count = upper_count
+                continue
+            upper_boundary = float(label)
+            return lower_boundary + (rank - lower_count) / (upper_count - lower_count) * (
+                upper_boundary - lower_boundary
+            )
+        raise AssertionError("+Inf bucket must contain every observation")
+
+    assert quantile(0.1) == pytest.approx(0.6)
+    assert quantile(0.5) == pytest.approx(3.0)
+    assert quantile(0.9) == pytest.approx(7.0)
+    estimates = [quantile(fraction / 10) for fraction in range(1, 10)]
+    assert estimates == sorted(estimates)
+    assert all(0.0 <= estimate <= 10.0 for estimate in estimates)
 
 
 def test_registry_rejects_unlisted_metrics_and_unsafe_labels() -> None:
@@ -346,7 +427,9 @@ def test_metrics_endpoint_serves_prometheus_text(client: TestClient) -> None:
     assert response.headers["content-type"].startswith("text/plain")
     assert "# TYPE http_requests_total counter" in response.text
     assert "# TYPE http_request_duration_ms histogram" in response.text
-    assert 'http_requests_total{method="GET",path="/health/live",status="200"}' in (response.text)
+    assert f'http_requests_total{{method="GET",path="{_API}/health/live",status="200"}}' in (
+        response.text
+    )
     assert "cache_hits_total" in response.text
     assert "cache_misses_total" in response.text
     assert client.get("/metrics").status_code == 200

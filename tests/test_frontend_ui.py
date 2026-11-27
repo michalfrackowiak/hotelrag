@@ -18,10 +18,15 @@ except ImportError:  # pragma: no cover - older Streamlit builds
     pytest.skip("streamlit.testing.v1.AppTest is unavailable", allow_module_level=True)
 
 
-def test_frontend_renders_without_exceptions() -> None:
+def test_frontend_renders_without_exceptions(monkeypatch) -> None:
     app_path = Path(__file__).resolve().parents[1] / "frontend" / "main.py"
 
-    at = AppTest.from_file(str(app_path)).run()
+    # No backend runs in this test; keep failed API calls well inside AppTest's
+    # own run timeout instead of waiting for the production 5s/30s defaults.
+    monkeypatch.setenv("FRONTEND_CONNECT_TIMEOUT_SECONDS", "0.1")
+    monkeypatch.setenv("FRONTEND_READ_TIMEOUT_SECONDS", "0.1")
+
+    at = AppTest.from_file(str(app_path)).run(timeout=15)
 
     assert not at.exception, [exc.value for exc in at.exception]
     assert at.title[0].value == "LLM-Powered Booking Analytics & QA System 🛎️🛋️"

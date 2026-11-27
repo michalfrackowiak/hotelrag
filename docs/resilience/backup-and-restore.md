@@ -172,7 +172,8 @@ volume and cannot touch production data. Use the same `.env`, but carry
   ```
 
 - [ ] `SELECT version_num FROM alembic_version;` in the restored target reports
-      `0001` (the current head).
+      `0004` (the current head; `0004` adds only provisional tenant-scope columns
+      and an index, D3).
 - [ ] Row counts and aggregate results match the baseline (queries below, run
       with `docker compose -p hotel-drill ...`).
 - [ ] If RAG is exercised, the FAISS index is rebuilt from restored data, not

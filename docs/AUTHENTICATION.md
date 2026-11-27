@@ -1,10 +1,10 @@
 # Authentication (Phase 4 P0)
 
 **Status: scaffold — no token is accepted or verified yet.** See
-[ADR-0001](adr/0001-authentication.md), which remains *proposed* and requires a
-human decision. This document describes the configuration and code seams that
-are wired today, and the work that must still be signed off before the API can
-be called authenticated.
+[ADR-0001](adr/0001-authentication.md), whose deferral was recorded by owner
+decision D1 (2026-11-26). This document describes the configuration and code
+seams wired today and the implementation prerequisites in `DECISIONS.md` that
+must be met before the API can be called authenticated.
 
 ## Opt-in default
 
@@ -75,17 +75,19 @@ remain public.
   be fake security, so `JWKSVerifier` rejects every token.
 - **MFA enforcement.** MFA is delegated to the identity provider per ADR-0001.
   The application cannot confirm an MFA assertion until a provider, its claim
-  contract and its policy are chosen and signed off.
+  contract and its policy are chosen as inputs to D1.
 - **Provider registration / discovery.** No IdP URL, tenant, client id, secret
   store, redirect URI, PKCE flow or login endpoint is configured. `.env.example`
   uses `.invalid` placeholders; none are usable.
 - **Global route protection.** Except for `/auth/me`, no endpoint calls
-  `current_identity`. Provisional `X-User-ID` / `X-User-R-ID` headers in the
-  existing modules remain unverified and unchanged; see
-  [ABUSE_CONTROLS.md](ABUSE_CONTROLS.md).
-- **Authorization and tenant scoping.** Roles from `require_roles` are not
-  wired into query, export, mutation or sharing paths. Those belong to ADR-0002
-  and ADR-0003.
+  `current_identity`. Opt-in authorization/tenant middleware exists in
+  `backend/route_guards.py` but `AUTHORIZATION_ENFORCED` and
+  `TENANT_ISOLATION_ENFORCED` default to `false`; it must never be enabled
+  without a verified identity. Provisional `X-User-ID` / `X-User-R-ID` headers
+  remain unverified; see [ABUSE_CONTROLS.md](ABUSE_CONTROLS.md).
+- **Authorization and tenant scoping.** The ADR-0002 matrix is approved but
+  enforcement is opt-in/off by default (D2); ADR-0003 decided single-tenant v1
+  with inert seams (D3). Neither is active until D1 supplies verified claims.
 
 ## Human sign-off checklist
 

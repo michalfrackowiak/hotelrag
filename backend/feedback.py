@@ -12,8 +12,8 @@ client-supplied (spoofable) and defaults to ``anonymous``. It is hashed and kept
 as an internal audit correlation key only; it is never returned in a review and
 is never used as real authorization. Delete/redact require the same audit key
 that submitted the record, which is a privacy safeguard, not an access-control
-decision. Gating human feedback review behind verified roles requires the
-human sign-off on ADR-0002 first (see ``docs/FEEDBACK.md``).
+decision. Gating human feedback review behind the approved role matrix requires
+verified identity first (D1/D2; see ``docs/FEEDBACK.md``).
 
 State is process-local and bounded by ``MAX_RECORDS`` with FIFO eviction. There
 is no database, no network call, and no persistence across restarts.

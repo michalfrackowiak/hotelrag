@@ -23,7 +23,8 @@ Today those operations are in-process:
 
 Administrative actions that move a job (dead-letter replay, cancellation)
 should follow the allowlisted `audit_action()` contract in `backend/abuse.py`
-once authorization and identity are signed off (ADR-0002/0003).
+once verified identity exists (D1) and the approved role matrix is enforced
+(D2); single-tenant v1 is decided under D3.
 
 ## Lifecycle
 

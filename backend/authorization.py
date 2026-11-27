@@ -16,7 +16,9 @@ Design rules:
 * When ``AUTH_ENABLED`` is false (the documented local-development default) a
   provisional ``X-User-Role`` header selects the role and a blank header is
   treated as the anonymous viewer. This is NOT authentication and is not safe
-  on an untrusted network.
+  on an untrusted network. It is therefore never consulted while authorization
+  enforcement is active: unverified callers are pinned to the viewer role and
+  cannot escalate by sending a role header.
 * When ``AUTH_ENABLED`` is true, the header is ignored completely and roles
   come only from the verified ``identity.current_identity`` context. If auth is
   enabled but the identity module is unavailable, every request fails closed.
@@ -286,11 +288,29 @@ def current_principal() -> Callable[..., Awaitable[Principal]]:
         auth_enabled = (
             bool(getattr(settings, "auth_enabled", False)) if settings is not None else False
         )
+        enforcement_active = (
+            bool(getattr(settings, "authorization_enforced", False))
+            if settings is not None
+            else False
+        )
 
         if not auth_enabled:
-            # PROVISIONAL mode: anonymous callers are viewers, and a valid
-            # X-User-Role value may select another role. A present but invalid
-            # header denies instead of silently granting the viewer default.
+            if enforcement_active:
+                # Both headers are client-controlled. Never read X-User-Role (or
+                # X-User-ID) while permissions are enforced without a verified
+                # identity: pin the caller to the viewer role/anonymous id so no
+                # admin/export/rollback permission can be gained by spoofing a
+                # header. Startup rejects this flag combination; this branch is
+                # defense in depth for in-process flag changes.
+                return Principal(
+                    role=Role.VIEWER,
+                    caller_id=ANONYMOUS_CALLER,
+                    authenticated=False,
+                )
+            # PROVISIONAL mode (enforcement off): anonymous callers are viewers,
+            # and a valid X-User-Role value may select another role. A present
+            # but invalid header denies instead of silently granting the viewer
+            # default.
             if x_user_role is None:
                 role: Role | None = Role.VIEWER
             else:

@@ -289,11 +289,12 @@ class MetricRegistry:
             series.total += number
             series.minimum = number if series.minimum is None else min(series.minimum, number)
             series.maximum = number if series.maximum is None else max(series.maximum, number)
+            # Prometheus buckets are CUMULATIVE: an observation belongs to
+            # every le boundary >= value, not just the first matching band.
             for index, boundary in enumerate(HISTOGRAM_BUCKETS_MS):
                 if number <= boundary:
-                    series.buckets[index] += 1  # count in the first matching band
-                    break
-            series.buckets[-1] += 1  # +Inf total
+                    series.buckets[index] += 1
+            series.buckets[-1] += 1  # +Inf total (every observation)
 
     def snapshot(self) -> dict[str, list[dict[str, Any]]]:
         """Return a deterministic, JSON-ready copy of every recorded series."""

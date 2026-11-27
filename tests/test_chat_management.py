@@ -152,6 +152,23 @@ def test_history_ownership_and_unknown_ids(store: sessions.SessionStore) -> None
         store.get_history("missing", owner="alice")
 
 
+def test_get_or_create_and_delete_session_accept_an_owner(store: sessions.SessionStore) -> None:
+    """The /ask helpers are owner-scoped without changing the legacy no-owner form."""
+    session_id, session = store.get_or_create("chat", "alice")
+    assert session_id == "chat"
+    assert session.owner == "alice"
+
+    with pytest.raises(sessions.SessionNotFoundError):
+        store.get_or_create("chat", "bob")
+    assert store.delete_session("chat", "bob") is False
+
+    store.add_message("chat", "user", "alice question", owner="alice")
+    assert store.get_history("chat", owner="alice")[0]["content"] == "alice question"
+    assert store.delete_session("chat", "alice") is True
+    assert store.get_history("chat") == []
+    assert store.delete_session("chat") is False
+
+
 def test_list_delete_and_clear_are_owner_scoped(store: sessions.SessionStore) -> None:
     store.add_message("a1", "user", "one", owner="alice")
     store.add_message("a2", "user", "two", owner="alice")

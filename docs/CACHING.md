@@ -68,24 +68,21 @@ read repopulates it instead of leaving a stale snapshot behind.
   change booking rows. Rollbacks must invalidate too, because they restore an
   earlier dataset.
 
-### Hooks the parent must wire
+### Hooks (wired)
 
-The following files are owned by other workers, so this task deliberately does
-not edit them. Import `cache` (from the backend path) and call
-`cache.invalidate_on_data_change()` after the write commits, or after the
-rollback completes:
+`cache.invalidate_on_data_change()` is called after committed data changes via
+the `_invalidate_analytics_cache()` helper in `backend/data_gen.py` (generated
+row inserts) and `backend/imports.py` (import commits and rollbacks). Analytics
+reads go through the cache in `backend/analytics.py`.
 
-- `backend/main.py` — after successful `POST /generate-data` and after the
-  import endpoints (including rollback paths).
-- `backend/imports.py` / `backend/seed.py` — after a committed import or a
-  rollback, for both CLI and HTTP imports.
-- The notification/listener path that rebuilds insights after booking writes —
-  once per flushed batch, not per notification.
-
-Until these hooks are wired, cached analytics can be up to
-`ANALYTICS_CACHE_TTL_SECONDS` stale after a mutation. Explicit tenant-scoped
-invalidation (`cache.invalidate(user_id)`) is available for administrative
-actions that only affect one caller's visible slice.
+The hook is best-effort: a failure is logged at debug level and does not fail
+the mutation. Any **new** mutation path must add the same hook — an unlisted
+path can leave cached analytics stale for up to
+`ANALYTICS_CACHE_TTL_SECONDS`. The debounced insight-rebuild notification path
+is a separate flow and does not by itself clear this cache. Explicit
+tenant-scoped invalidation (`cache.invalidate(user_id)`) is available for
+administrative actions that only affect one caller's visible slice, but tenancy
+itself remains inert (D3).
 
 Tests that replace the data source (for example by monkeypatching
 `analytics.pd.read_sql` with different frames) must clear the process-wide

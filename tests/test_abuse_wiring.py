@@ -71,20 +71,16 @@ def test_quota_denial_short_circuits_ask(
         f"{_API}/ask", json={"question": question}, headers={"X-User-ID": "quota-user"}
     )
 
-    assert response.status_code == 200
+    # F17: quota denial is an explicit 429 with the unified error shape.
+    assert response.status_code == 429
     body = response.json()
-    assert body["status"] == "refused"
-    assert body["answer"] == abuse.QUOTA_EXCEEDED_DETAIL
-    assert body["citations"] == []  # no invented evidence on a denial
+    assert body["code"] == "quota_exceeded"
+    assert body["detail"] == abuse.QUOTA_EXCEEDED_DETAIL
+    assert "question" not in body  # no raw input or invented evidence echoed back
     assert len(quota_calls) == 1
     assert quota_calls[0][0] == question
     assert quota_calls[0][1]  # an answer allowance was reserved before generation
     assert quota_calls[0][2] == "quota-user"
-    history = rag.session_store.get_history(body["session_id"])
-    assert [(message["role"], message["content"]) for message in history] == [
-        ("user", question),
-        ("ai", abuse.QUOTA_EXCEEDED_DETAIL),
-    ]
 
 
 def test_view_create_emits_allowlisted_audit_event(

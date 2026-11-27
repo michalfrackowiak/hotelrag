@@ -6,8 +6,9 @@ optional ``X-User-ID`` request header, defaulting to ``"anonymous"``.
 
 PROVISIONAL IDENTITY — NOT AUTHENTICATION: the header is client-supplied and
 can be spoofed. It exists only to make Phase 3 saved-view workflows usable
-while ADR-0002 (authorization and roles) awaits human sign-off. When verified
-identity lands, replace :func:`owner_from_header` with validated claims and
+while ADR-0002's matrix is approved but enforcement is opt-in/off until verified
+identity (D1). When verified identity lands, replace :func:`owner_from_header`
+with validated claims and
 keep the deny-by-default ownership checks in :class:`ViewStore` unchanged.
 
 Reads are limited to the owner's own views plus shared views; every mutation
