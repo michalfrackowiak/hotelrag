@@ -6,8 +6,10 @@ registers the router. Store semantics are checked directly as well. No database,
 Ollama, network, or custom pytest markers are involved.
 """
 
+import logging
 import re
 
+import identity
 import pytest
 from fastapi import FastAPI
 from fastapi import HTTPException as FastAPIHTTPException
@@ -55,6 +57,28 @@ def client(store: feedback.FeedbackStore) -> TestClient:
     app.add_exception_handler(RequestValidationError, main.validation_exception_handler)
     app.add_exception_handler(Exception, main.unhandled_exception_handler)
     return TestClient(app, raise_server_exceptions=False)
+
+
+@pytest.fixture
+def verified_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Replace identity with a fake verifier mapping tokens to verified users."""
+    monkeypatch.setattr(config.settings, "auth_enabled", True)
+
+    async def _verified(authorization: str | None) -> identity.IdentityContext:
+        if not authorization:
+            raise FastAPIHTTPException(
+                status_code=401,
+                detail=identity.MISSING_BEARER_DETAIL,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        subject, *roles = authorization.removeprefix("Bearer ").split(":")
+        return identity.IdentityContext(
+            subject=subject or "verified-user",
+            roles=tuple(role for role in roles if role),
+            authenticated=True,
+        )
+
+    monkeypatch.setattr(identity, "current_identity", _verified)
 
 
 def _create(**overrides: object) -> feedback.FeedbackCreate:
@@ -327,3 +351,133 @@ def test_unexpected_store_failure_returns_generic_500(
     body = _assert_error(response, 500, "internal_error")
     assert body["detail"] == "Internal server error"
     assert secret not in response.text
+
+
+# ---------------------------------------------------------------------------
+# Verified-subject ownership (U1.1 / F14)
+# ---------------------------------------------------------------------------
+
+
+def _submit_as(client: TestClient, headers: dict[str, str]) -> dict:
+    """Submit feedback as a caller with the given identity headers."""
+    response = client.post(
+        f"{_API}/feedback",
+        headers=headers,
+        json={"session_id": "session-123", "rating": "helpful", "comment": "Clear answer"},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_verified_subject_owns_feedback_and_spoofed_header_cannot_mutate(
+    client: TestClient, store: feedback.FeedbackStore, verified_identity: None
+) -> None:
+    """The verified subject owns feedback; a spoofed X-User-ID cannot touch it."""
+    alice = {"Authorization": "Bearer alice-verified:viewer", "X-User-ID": "bob-spoof"}
+    record = _submit_as(client, alice)
+    feedback_id = record["id"]
+
+    internal = store._records[feedback_id]
+    assert internal.audit_hash == feedback.hash_session_id("alice-verified")
+    assert "alice-verified" not in repr(vars(internal))
+    assert "bob-spoof" not in repr(vars(internal))
+
+    owned = client.get(f"{_API}/feedback", headers=alice)
+    assert [item["id"] for item in owned.json()["items"]] == [feedback_id]
+
+    bob = {"Authorization": "Bearer bob-verified:viewer", "X-User-ID": "alice-verified"}
+    assert client.get(f"{_API}/feedback", headers=bob).json()["items"] == []
+    path = f"{_API}/feedback/{feedback_id}"
+    for response in (
+        client.patch(f"{path}/redact", headers=bob),
+        client.delete(path, headers=bob),
+    ):
+        _assert_error(response, 404, "not_found")
+        assert "alice-verified" not in response.text
+        assert "bob-spoof" not in response.text
+    _assert_error(
+        client.patch(f"{path}/redact", headers={"X-User-ID": "alice-verified"}), 401, "unauthorized"
+    )
+
+    redacted = client.patch(f"{path}/redact", headers=alice)
+    assert redacted.status_code == 200, redacted.text
+    assert redacted.json()["comment"] is None
+    assert client.delete(path, headers=alice).json() == {"deleted": True}
+    _assert_error(client.delete(path, headers=alice), 404, "not_found")
+
+
+def test_verified_administrator_can_review_redact_and_delete_feedback(
+    client: TestClient, store: feedback.FeedbackStore, verified_identity: None
+) -> None:
+    """A verified administrator overrides feedback ownership, privacy intact."""
+    record = _submit_as(client, {"Authorization": "Bearer alice-verified:viewer"})
+    feedback_id = record["id"]
+    internal = store._records[feedback_id]
+    assert "alice-verified" not in repr(vars(internal))
+    admin = {"Authorization": "Bearer admin-verified:administrator", "X-User-ID": "nobody"}
+
+    review = client.get(f"{_API}/feedback", headers=admin)
+    assert [item["id"] for item in review.json()["items"]] == [feedback_id]
+    path = f"{_API}/feedback/{feedback_id}"
+    redacted = client.patch(f"{path}/redact", headers=admin)
+    assert redacted.status_code == 200, redacted.text
+    assert redacted.json()["comment"] is None
+    assert client.delete(path, headers=admin).json() == {"deleted": True}
+    assert store._records == {}
+
+
+def test_auth_disabled_keeps_provisional_feedback_ownership(
+    client: TestClient,
+    store: feedback.FeedbackStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With auth off X-User-ID still scopes feedback; a role header cannot help."""
+    monkeypatch.setattr(config.settings, "auth_enabled", False)
+    record = _submit_as(client, {"X-User-ID": "alice"})
+    feedback_id = record["id"]
+    assert store._records[feedback_id].audit_hash == feedback.hash_session_id("alice")
+
+    path = f"{_API}/feedback/{feedback_id}"
+    assert [item["id"] for item in client.get(f"{_API}/feedback").json()["items"]] == [feedback_id]
+    _assert_error(
+        client.delete(path, headers={"X-User-ID": "bob", "X-User-Role": "administrator"}),
+        404,
+        "not_found",
+    )
+    assert client.delete(path, headers={"X-User-ID": "alice"}).json() == {"deleted": True}
+
+
+def test_feedback_audit_lines_carry_only_hashed_caller_keys(
+    client: TestClient,
+    store: feedback.FeedbackStore,
+    verified_identity: None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Audit correlation keys are salted hashes, never raw verified/header ids."""
+    monkeypatch.setattr(config.settings, "audit_log_enabled", True)
+    record = _submit_as(
+        client, {"Authorization": "Bearer alice-verified:viewer", "X-User-ID": "bob-spoof"}
+    )
+    feedback_id = record["id"]
+    path = f"{_API}/feedback/{feedback_id}"
+
+    with caplog.at_level(logging.INFO, logger="audit"):
+        assert (
+            client.patch(
+                f"{path}/redact", headers={"Authorization": "Bearer alice-verified:viewer"}
+            ).status_code
+            == 200
+        )
+        assert (
+            client.delete(
+                path, headers={"Authorization": "Bearer alice-verified:viewer"}
+            ).status_code
+            == 200
+        )
+
+    audit_lines = [entry.message for entry in caplog.records if entry.name == "audit"]
+    assert len(audit_lines) == 2
+    assert all("caller_hash" in line for line in audit_lines)
+    assert "alice-verified" not in caplog.text
+    assert "bob-spoof" not in caplog.text

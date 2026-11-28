@@ -13,13 +13,17 @@ requires-python = ">=3.11,<3.12"
 dependencies = []
 
 [project.optional-dependencies]
+# Exact pins: the dev extra is the constraints source for CI. Floors let
+# formatter/type-checker versions drift (F34), so `pip install -e ".[dev]"`
+# must resolve the same toolchain everywhere. Bump deliberately and re-run
+# `ruff check`, `ruff format --check`, `mypy backend` and the full test suite.
 dev = [
-    "pytest>=8.3.4",
-    "pytest-cov>=6.0.0",
-    "httpx>=0.28.1,<1",
-    "ruff>=0.9.0",
-    "mypy>=1.15.0",
-    "pip-tools>=7.4.1",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "httpx==0.29.0",
+    "ruff==0.17.6",
+    "mypy==2.4.1",
+    "pip-tools==7.7.0",
 ]
 
 # ---------------------------------------------------------------------------
@@ -106,4 +110,7 @@ omit = ["*/__pycache__/*"]
 [tool.coverage.report]
 show_missing = true
 skip_covered = true
-fail_under = 80
+# 80% is a documented coverage TARGET, not an enforced gate. No `fail_under`
+# is set here and CI must not pass `--cov-fail-under=80`: publish the measured
+# number instead. Enabling the gate requires explicit owner sign-off (U1.5),
+# not merely a run that happens to exceed 80% on one commit.

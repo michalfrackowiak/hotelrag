@@ -501,8 +501,11 @@ def _delete_ids(engine: Any, ids: Sequence[int]) -> int:
     with engine.begin() as connection:
         for start in range(0, len(ids), MAX_ROLLBACK_BATCH):
             batch = list(ids[start : start + MAX_ROLLBACK_BATCH])
-            connection.execute(delete(table).where(table.c.id.in_(batch)))
-            deleted += len(batch)
+            result = connection.execute(delete(table).where(table.c.id.in_(batch)))
+            # Only rows that were actually present count as deleted. Counting
+            # ``len(batch)`` over-reported rollbacks when a row had already been
+            # removed (F11).
+            deleted += max(int(result.rowcount), 0)
     return deleted
 
 
@@ -560,20 +563,38 @@ class ImportHistory:
         user_id: str = ANONYMOUS_USER,
         engine: Any = None,
     ) -> RollbackResult:
-        """Delete only the rows inserted by ``import_id``; safe to call twice."""
+        """Delete only the rows inserted by ``import_id``; safe to call twice.
+
+        The history lock guards only in-memory state: database I/O and cache
+        invalidation run while it is released, then the entry is re-checked
+        before it is marked rolled back (F11). A concurrent rollback that wins
+        the race therefore reports ``already_rolled_back`` instead of double
+        counting deletions.
+        """
         with self._lock:
             stored = self._records.get(import_id)
             if stored is None:
                 raise UnknownImportError(MSG_NOT_FOUND)
             if stored.entry.rolled_back:
                 return RollbackResult(import_id=import_id, deleted=0, already_rolled_back=True)
-            resolved = _resolve_engine(engine)
-            deleted = _delete_ids(resolved, stored.inserted_ids)
-            stored.entry.rolled_back = True
-            stored.entry.rolled_back_at = _utcnow()
-            stored.entry.rolled_back_by = user_id
-            _invalidate_analytics_cache()
-            return RollbackResult(import_id=import_id, deleted=deleted, already_rolled_back=False)
+            ids = list(stored.inserted_ids)
+
+        # No lock held across I/O: a slow delete cannot block history readers.
+        resolved = _resolve_engine(engine)
+        deleted = _delete_ids(resolved, ids)
+
+        with self._lock:
+            current = self._records.get(import_id)
+            if current is None:
+                raise UnknownImportError(MSG_NOT_FOUND)
+            if current.entry.rolled_back:
+                return RollbackResult(import_id=import_id, deleted=0, already_rolled_back=True)
+            current.entry.rolled_back = True
+            current.entry.rolled_back_at = _utcnow()
+            current.entry.rolled_back_by = user_id
+
+        _invalidate_analytics_cache()
+        return RollbackResult(import_id=import_id, deleted=deleted, already_rolled_back=False)
 
     def clear(self) -> None:
         """Drop all history (used when resetting in-process state)."""

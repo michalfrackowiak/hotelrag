@@ -55,9 +55,12 @@ def prepare_bookings(df: pd.DataFrame) -> pd.DataFrame:
     """Return a prepared copy of ``df`` with revenue, stay and period columns.
 
     Revenue is derived from ADR and total nights only when it is missing or
-    NaN; explicit revenue values (including zero) are preserved. The caller's
-    DataFrame is never modified. See the ``revenue`` and ``stay_length`` entries
-    in ``backend.metric_definitions.METRIC_DEFINITIONS``.
+    NaN; explicit revenue values (including zero) are preserved. Missing or NaN
+    week/weekend nights are zero-filled *in the returned frame* so grouped stay
+    means include those zeros, matching the SQL ``COALESCE`` twin and keeping
+    ``week + weekend == total_stay``. The caller's DataFrame is never modified.
+    See the ``revenue`` and ``stay_length`` entries in
+    ``backend.metric_definitions.METRIC_DEFINITIONS``.
     """
     result = df.copy()
 
@@ -75,6 +78,11 @@ def prepare_bookings(df: pd.DataFrame) -> pd.DataFrame:
 
     week = _numeric(result, "stays_in_week_nights")
     weekend = _numeric(result, "stays_in_weekend_nights")
+    # Persist the zero-filled series. Computing a mean over the raw columns
+    # silently dropped NaN nights while SQL coalesced them to zero, so the
+    # dashboard and its SQL twin disagreed and week + weekend != total_stay.
+    result["stays_in_week_nights"] = week
+    result["stays_in_weekend_nights"] = weekend
     adr = _numeric(result, "adr")
     total_stay = week + weekend
     result["total_stay"] = total_stay

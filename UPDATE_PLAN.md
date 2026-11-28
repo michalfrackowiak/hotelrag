@@ -1,11 +1,18 @@
 # Review findings and update plan (2026-11-27)
 
-> **Status:** Proposed — requires owner sign-off to start work
+> **Status:** U0 and U1 completed and independently reviewed (2026-11-28); U2 remains proposed.
+> The findings below are the original review record; resolved items are marked as such in §4.
 > **Scope:** Full repository review: 31 backend modules, 4 migrations, frontend, evals, tests, CI,
 > configuration, ADRs and operational docs. Four independent reviews plus a live verification run.
 > **Relationship to `ROADMAP.md`:** The original 53-item roadmap is **not** rewritten here. This plan
 > supersedes its status claims and tracks the work needed to make them true. All eight owner decisions
 > in `DECISIONS.md` remain in force; nothing here enables a deferred control.
+>
+> **Progress:** U0 (correctness/security/docs) and U1 (ownership, abuse, verification integrity,
+> dependency-modernization) are complete: 703 tests pass, lint/format/mypy are clean and
+> `pip-audit` reports no known vulnerabilities. F7–F24, F26, F28–F34, F36–F40 and the F6/F13/F25
+> defects are resolved; F1–F5 and F17 were fixed with additional regression tests. Phase U2
+> (real-model eval gates, staged drills, Compose hardening) is still open.
 
 ## 1. Executive summary
 
@@ -70,7 +77,7 @@ counted as bugs.
 | F20 | Medium | `backend/main.py:358-374`; `README.md:409-412`; `docs/DATA_MANAGEMENT.md:65-67` | Docs claim only `GET/POST/DELETE` with `Content-Type`; code allows `GET/POST/PUT/PATCH/DELETE` and `Authorization`, `X-User-ID`, `X-User-Role`, `X-Trace-ID`. The code is safer, but the documented security posture is wrong. | Align docs with code, or tighten code to the documented minimum. |
 | F21 | Medium | `backend/config.py:65-77,421-439`; `backend/identity.py:219-222`; `backend/route_guards.py:43-56` | `AUTH_OPTIONAL_PATHS` is validated but inert; guards use a hardcoded public set. Operators cannot configure public paths. | Wire it into both guards or remove the setting and docs. |
 | F22 | Medium | `migrations/versions/0004_tenant_scope.py`; `backend/models.py:20-68`; `backend/repository.py:27-41,79-152` | Migration 0004 adds tenant columns/index that the ORM model and repository never use; `Base.metadata` diverges from the live schema and future autogenerate will try to drop them. | Sync the model or explicitly mark 0004 as provisional schema prep (D3), and correct the roadmap claim. |
-| F23 | Medium | `backend/rag.py:329-379`; `backend/config.py:257-278` | `ollama_request_timeout_seconds`, `ollama_max_retries` and `ollama_embedding_dimensions` are validated but have no runtime effect; `/ask` can hang indefinitely and blocks the event loop at `rag.py:887`. | Wire a timeout/retry-capable client through the pinned `langchain_ollama`, or remove the settings and document the limitation. |
+| F23 | Medium | `backend/rag.py:329-379`; `backend/config.py:257-278` | **Resolved in U1.4:** timeout/retries had no runtime effect; `/ask` could hang on an unresponsive Ollama host. Embedding dimensions remain metadata-only by design. | Timeout is forwarded via `client_kwargs["timeout"]` and retries are bounded at `/ask` with the pinned `langchain_ollama==1.2.0`. |
 | F24 | Medium | `backend/main.py:225-228,229-250,278-323` | Rate limiting runs *inside* the auth/tenant guards, so rejected/forged auth requests consume no quota — a JWKS-fetch amplification path once D1 lands. | Coarse IP limit before identity resolution, finer subject limit after. |
 
 ### 2.3 Verification integrity, CI and tooling

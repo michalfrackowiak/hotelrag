@@ -1,19 +1,20 @@
 # Direct runtime dependencies, pinned for reproducibility.
 # Target runtime: Python 3.11 (see .python-version).
-fastapi==0.115.6
+fastapi==0.165.0
 uvicorn==0.34.0
 pandas==2.2.3
 matplotlib==3.10.0
 seaborn==0.13.2
-streamlit==1.41.1
-requests==2.32.3
+streamlit==1.66.1
+requests==2.33.0
 sqlalchemy==2.0.36
 alembic==1.14.1
-langchain==0.3.18
-langchain-community==0.3.17
-langchain_ollama==0.2.3
+langchain==1.5.2
+langchain-community==0.4.2
+langchain-ollama==1.2.0
+langchain-classic==1.1.0
 faiss-cpu==1.10.0
 pydantic==2.10.6
-pydantic-settings==2.8.1
+pydantic-settings==2.10.1
 plotly==6.0.0
 psycopg2-binary==2.9.10

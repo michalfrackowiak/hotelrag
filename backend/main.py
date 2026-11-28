@@ -1,5 +1,6 @@
 import logging
 import math
+import re
 from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
@@ -9,6 +10,7 @@ from uuid import uuid4
 import abuse
 import authorization
 import cache
+import identity
 import observability
 import route_guards
 from chat_sources import router as chat_sources_router
@@ -26,6 +28,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 from identity import IdentityContext, current_identity
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 import comparisons
 import repository
@@ -47,6 +50,18 @@ from views import router as views_router
 # Correlation id for the request being handled. An empty value means we are
 # outside a request (startup, shutdown, or the background listener).
 request_id_var: ContextVar[str] = ContextVar("request_id", default="")
+
+# Verified subject for the active request (None in provisional/auth-off mode).
+# abuse.key helpers prefer it over the spoofable X-User-ID header so rotating
+# the header cannot reset a rate-limit or token-quota budget.
+verified_subject_var: ContextVar[str | None] = ContextVar("verified_subject", default=None)
+
+# Per-request cache of verified token results. The pre-guard limiter and the
+# endpoint's identity dependency both need the same verification; without a
+# cache the verifier would run twice per request.
+_verified_identity_cache: ContextVar[dict[str, IdentityContext | BaseException] | None] = (
+    ContextVar("verified_identity_cache", default=None)
+)
 
 # Audit events read the same contextvar through a provider, so abuse.py does not
 # need to import main (and feature modules can import abuse.py directly).
@@ -167,6 +182,17 @@ rate_limiter = abuse.RateLimiter(
     burst=settings.rate_limit_burst,
 )
 
+# Coarse per-IP budget used ONLY in verified-auth mode. It runs before identity
+# resolution/guards so forged or unverified requests still consume a budget,
+# and is deliberately 4x the per-subject budget to avoid false positives when
+# several verified subjects share one NAT address. When rate limiting is
+# disabled both limiters are inert; auth-off behaviour is unchanged.
+COARSE_LIMIT_MULTIPLIER = 4
+ip_rate_limiter = abuse.RateLimiter(
+    requests_per_minute=settings.rate_limit_requests_per_minute * COARSE_LIMIT_MULTIPLIER,
+    burst=settings.rate_limit_burst * COARSE_LIMIT_MULTIPLIER,
+)
+
 comparison_router = APIRouter()
 
 
@@ -229,15 +255,25 @@ async def generate_comparison(request: ComparisonRequest) -> dict:
 # approved but enforcement is opt-in/off. See docs/ABUSE_CONTROLS.md.
 @app.middleware("http")
 async def enforce_rate_limit(request: Request, call_next):
-    """Return a unified 429 when the caller exceeds the sliding-window limits."""
+    """Return a unified 429 when the caller exceeds the sliding-window limits.
+
+    The fine-grained limiter is keyed on the verified subject when one exists.
+    In AUTH_ENABLED=false mode the provisional header/host key is unchanged.
+    """
     if settings.rate_limit_requests_per_minute <= 0 or abuse.is_rate_limit_exempt(request.url.path):
         return await call_next(request)
-    key = abuse.hash_caller(
-        abuse.caller_identity(
-            request.headers.get("X-User-ID"),
-            request.client.host if request.client else None,
+    client_host = request.client.host if request.client else None
+    if settings.auth_enabled:
+        # Never let a client-controlled header choose (or reset) the budget
+        # while verified identity is enabled. An unverified request falls back
+        # to the peer host, which the coarse limiter also tracks.
+        key = abuse.budget_key(
+            None,
+            client_host,
+            verified_subject=getattr(request.state, "verified_subject", None),
         )
-    )
+    else:
+        key = abuse.budget_key(request.headers.get("X-User-ID"), client_host)
     decision = rate_limiter.check(key)
     if not decision.allowed:
         retry_after = max(1, math.ceil(decision.retry_after))
@@ -257,7 +293,11 @@ async def enforce_rate_limit(request: Request, call_next):
 @app.middleware("http")
 async def limit_request_body_size(request: Request, call_next):
     """Return 413 when a declared body length exceeds the configured limit."""
-    if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+    content_type = request.headers.get("content-type", "").lower()
+    is_multipart = content_type.startswith("multipart/form-data")
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and not is_multipart:
+        # Multipart uploads are bounded by MAX_UPLOAD_BYTES in imports.py, not by
+        # the generic JSON body cap.
         content_length = request.headers.get("content-length")
         if content_length is not None:
             try:
@@ -276,6 +316,115 @@ async def limit_request_body_size(request: Request, call_next):
     return await call_next(request)
 
 
+_STREAMED_BODY_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+def _is_json_body_scope(scope: Scope) -> bool:
+    """True only for JSON-consuming methods where the 1 MiB cap applies."""
+    if str(scope.get("method", "")).upper() not in _STREAMED_BODY_METHODS:
+        return False
+    for name, value in scope.get("headers", []):
+        if name.lower() == b"content-type":
+            media_type = value.decode("latin-1").split(";", 1)[0].strip().lower()
+            return media_type == "application/json" or media_type.endswith("+json")
+    return False
+
+
+def _declared_body_length(scope: Scope) -> int | None:
+    """Read an advisory Content-Length; never trust it as the only check."""
+    for name, value in scope.get("headers", []):
+        if name.lower() == b"content-length":
+            try:
+                return int(value.decode("latin-1").strip())
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
+class StreamedBodyLimitMiddleware:
+    """Count streamed JSON bytes so length-less/chunked bodies cannot bypass 413.
+
+    `Content-Length` is only advisory: a client may omit it and stream more
+    bytes than declared. This ASGI middleware buffers at most the configured
+    limit, replays the original message sequence to the application, and emits
+    the established unified 413 response as soon as the budget is exceeded.
+    Multipart uploads are excluded by design: ``imports.py`` owns their 5 MiB
+    ceiling (``MAX_UPLOAD_BYTES``), which is independent of the JSON request cap.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or not _is_json_body_scope(scope):
+            await self.app(scope, receive, send)
+            return
+
+        limit = settings.max_request_body_bytes
+        declared = _declared_body_length(scope)
+        if declared is not None and declared > limit:
+            await self._too_large(scope, receive, send)
+            return
+
+        buffered: list[Message] = []
+        total = 0
+        while True:
+            message = await receive()
+            if message["type"] == "http.request":
+                chunk = message.get("body", b"")
+                total += len(chunk) if isinstance(chunk, (bytes, bytearray)) else 0
+                if total > limit:
+                    await self._too_large(scope, receive, send)
+                    return
+                buffered.append(
+                    {
+                        "type": "http.request",
+                        "body": bytes(chunk) if isinstance(chunk, (bytes, bytearray)) else b"",
+                        "more_body": bool(message.get("more_body", False)),
+                    }
+                )
+                if not message.get("more_body", False):
+                    break
+            else:
+                buffered.append(message)
+                if message["type"] == "http.disconnect":
+                    break
+
+        # Every consumer must eventually see a terminal http.request message.
+        if (
+            not buffered
+            or buffered[-1].get("type") != "http.request"
+            or buffered[-1].get("more_body")
+        ):
+            buffered.append({"type": "http.request", "body": b"", "more_body": False})
+
+        index = 0
+
+        async def replay() -> Message:
+            nonlocal index
+            if index < len(buffered):
+                message = buffered[index]
+                index += 1
+                return message
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        await self.app(scope, replay, send)
+
+    async def _too_large(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Use the same ErrorResponse body as the declared-length check."""
+        response = error_response(
+            detail="Request payload too large",
+            code="payload_too_large",
+            status_code=413,
+            request_id=new_request_id(),
+        )
+        await response(scope, receive, send)
+
+
+# Inner than CORS/request-id, outer than the Content-Length check and router.
+app.add_middleware(StreamedBodyLimitMiddleware)
+
+
 # Opt-in route guards. Both are registered HERE (inside request-id and CORS,
 # outside body-size/rate-limit) so every denial carries the active request id,
 # the unified ErrorResponse shape and the configured CORS headers.
@@ -288,10 +437,26 @@ async def limit_request_body_size(request: Request, call_next):
 # is active (with auth_enabled=True roles come only from verified claims; with
 # auth_enabled=False the unverified caller is pinned to viewer). Startup also
 # refuses AUTHORIZATION_ENFORCED=true without AUTH_ENABLED=true.
+def _is_configured_optional_path(request: Request) -> bool:
+    """True when AUTH_OPTIONAL_PATHS explicitly marks this path as public.
+
+    The setting is validated in config.py; both opt-in guards consult it here
+    in addition to their built-in probe set, so operators can add public paths
+    without editing route_guards.py. A path is only public when it matches
+    after prefix stripping and trailing-slash normalization.
+    """
+    normalized = route_guards.relative_path(request.url.path).rstrip("/") or "/"
+    for configured in settings.auth_optional_paths or []:
+        candidate = route_guards.relative_path(str(configured)).rstrip("/") or "/"
+        if candidate == normalized:
+            return True
+    return False
+
+
 @app.middleware("http")
 async def enforce_authorization_opt_in(request: Request, call_next):
     """Gate protected endpoints when AUTHORIZATION_ENFORCED=true; fail closed."""
-    if not settings.authorization_enforced:
+    if not settings.authorization_enforced or _is_configured_optional_path(request):
         return await call_next(request)
     permission = route_guards.permission_for(request.method, request.url.path)
     if permission is None:
@@ -337,7 +502,7 @@ async def enforce_tenant_isolation_opt_in(request: Request, call_next):
     """Fail closed when a verified tenant scope is required but unavailable."""
     if not settings.tenant_isolation_enforced:
         return await call_next(request)
-    if route_guards.is_public_path(request.url.path):
+    if _is_configured_optional_path(request) or route_guards.is_public_path(request.url.path):
         return await call_next(request)
     caller = await route_guards.verified_tenant(request)
     if caller is None:
@@ -355,6 +520,103 @@ async def enforce_tenant_isolation_opt_in(request: Request, call_next):
             request_id=new_request_id(),
         )
     return await call_next(request)
+
+
+_original_get_verifier = identity.get_verifier
+
+
+class _RequestCachedVerifier:
+    """Run the configured verifier at most once per token per request."""
+
+    def __init__(self, delegate: identity.TokenVerifier) -> None:
+        self._delegate = delegate
+
+    def verify(self, token: str) -> IdentityContext:
+        cache = _verified_identity_cache.get()
+        if cache is not None and token in cache:
+            cached = cache[token]
+            if isinstance(cached, BaseException):
+                raise cached
+            return cached
+        try:
+            context = self._delegate.verify(token)
+        except BaseException as exc:
+            if cache is not None:
+                cache[token] = exc
+            raise
+        if cache is not None:
+            cache[token] = context
+        return context
+
+
+def _get_verifier_with_request_cache() -> identity.TokenVerifier:
+    """Wrap the verifier only inside a request that resolves a subject."""
+    delegate = _original_get_verifier()
+    if _verified_identity_cache.get() is None:
+        return delegate
+    return _RequestCachedVerifier(delegate)
+
+
+identity.get_verifier = _get_verifier_with_request_cache
+
+
+async def _verified_subject(request: Request) -> str | None:
+    """Resolve the abuse/audit subject from verified claims only.
+
+    No request header is consulted here: with AUTH_ENABLED=true an invalid or
+    missing token simply yields no verified subject, and budgets fall back to
+    the peer host instead of a spoofable ``X-User-ID``.
+    """
+    if not settings.auth_enabled:
+        return None
+    try:
+        # Resolve through the module so tests can patch identity.current_identity.
+        context = await identity.current_identity(request.headers.get("authorization"))
+    except Exception:
+        return None
+    if not getattr(context, "authenticated", False):
+        return None
+    subject = (getattr(context, "subject", "") or "").strip()
+    return subject[: abuse.MAX_IDENTITY_LENGTH] or None
+
+
+# Registered after the opt-in guards, so it runs BEFORE identity resolution and
+# guard denials: forged auth attempts still consume one coarse per-IP budget.
+# CORS wraps it, so a coarse 429 keeps the configured cross-origin headers.
+@app.middleware("http")
+async def enforce_coarse_ip_rate_limit(request: Request, call_next):
+    """Resolve the verified subject once and apply the pre-guard per-IP budget."""
+    if abuse.is_rate_limit_exempt(request.url.path):
+        return await call_next(request)
+    cache_token = _verified_identity_cache.set({})
+    try:
+        # Only verified-auth mode needs the extra IP budget: with auth off the
+        # original provisional limiter is the only enforcement (no behaviour
+        # change for local development or the existing test suite). This check
+        # deliberately precedes verification so forged auth attempts cannot
+        # avoid consuming a budget.
+        if settings.auth_enabled and settings.rate_limit_requests_per_minute > 0:
+            decision = ip_rate_limiter.check(
+                abuse.client_host_key(request.client.host if request.client else None)
+            )
+            if not decision.allowed:
+                retry_after = max(1, math.ceil(decision.retry_after))
+                return error_response(
+                    detail=abuse.RATE_LIMIT_DETAIL,
+                    code="rate_limited",
+                    status_code=429,
+                    request_id=new_request_id(),
+                    headers={"Retry-After": str(retry_after)},
+                )
+        subject = await _verified_subject(request)
+        request.state.verified_subject = subject
+        token = verified_subject_var.set(subject)
+        try:
+            return await call_next(request)
+        finally:
+            verified_subject_var.reset(token)
+    finally:
+        _verified_identity_cache.reset(cache_token)
 
 
 # Enable CORS for configured frontend origins only; no wildcards and no credentials.
@@ -397,6 +659,74 @@ async def request_id_middleware(request: Request, call_next):
     return response
 
 
+# HTTP-layer audit events (F18). Only these (method, path) pairs are logged, and
+# only as allowlisted action names: no body, query string, header value, token
+# or free-text identifier ever reaches the audit logger. Feature modules keep
+# their own calls for the endpoints they own.
+_AUDIT_ROUTE_PATTERNS: tuple[tuple[str, re.Pattern[str], str, bool], ...] = (
+    ("POST", re.compile(r"/export"), "export", False),
+    ("POST", re.compile(r"/ask"), "ask", False),
+    ("POST", re.compile(r"/conversations"), "conversation_create", False),
+    ("PATCH", re.compile(r"/conversations/[^/]+"), "conversation_update", True),
+    ("DELETE", re.compile(r"/conversations"), "conversation_delete", False),
+    ("DELETE", re.compile(r"/conversations/[^/]+"), "conversation_delete", True),
+    ("DELETE", re.compile(r"/sessions/[^/]+"), "session_delete", True),
+    ("POST", re.compile(r"/sessions/cleanup"), "session_cleanup", False),
+)
+
+
+def _emit_route_audit(request: Request, status: str) -> None:
+    """Emit one identifier-only audit line for egress/chat/denials."""
+    if not settings.audit_log_enabled:
+        return
+    try:
+        status_code = int(status)
+    except (TypeError, ValueError):
+        status_code = 500
+    relative = route_guards.relative_path(request.url.path)
+    method = request.method.upper()
+    target: str | None = None
+    action: str
+    if status_code in {401, 403}:
+        action = "access_denied"
+    else:
+        matched: str | None = None
+        for rule_method, pattern, candidate, has_target in _AUDIT_ROUTE_PATTERNS:
+            if rule_method == method and pattern.fullmatch(relative):
+                matched = candidate
+                if has_target:
+                    parts = [part for part in relative.split("/") if part]
+                    target = parts[1] if len(parts) >= 2 else None
+                break
+        if matched is None:
+            return
+        action = matched
+    outcome = (
+        "denied" if status_code in {401, 403} else ("success" if status_code < 400 else "failure")
+    )
+    # A verified subject replaces the header in verified-auth mode; with auth
+    # off the provisional header is hashed like every other audit caller.
+    subject = getattr(request.state, "verified_subject", None) if settings.auth_enabled else None
+    caller = (
+        subject
+        if subject is not None
+        else (None if settings.auth_enabled else request.headers.get("X-User-ID"))
+    )
+    request_id = getattr(request.state, "request_id", None)
+    try:
+        abuse.audit_action(
+            action, target_id=target, outcome=outcome, caller=caller, request_id=request_id
+        )
+    except Exception:
+        # A malformed path segment must never fail a request because of audit.
+        # Emit the same event without a target instead of logging raw text.
+        if target is not None:
+            try:
+                abuse.audit_action(action, outcome=outcome, caller=caller, request_id=request_id)
+            except Exception:
+                pass
+
+
 # Registered after the request-id middleware, so this is the outermost user
 # middleware. The request id is already on request.state when the outcome is
 # recorded, and the trace-id contextvar stays active for the whole chain.
@@ -435,6 +765,7 @@ async def observe_request(request: Request, call_next):
                     status=status,
                     request_id=getattr(request.state, "request_id", None),
                 )
+            _emit_route_audit(request, status)
         response.headers[observability.TRACE_HEADER] = trace_id
         return response
     finally:
@@ -589,8 +920,16 @@ def token_quota_decision(
     caller: str | None = None,
     client_host: str | None = None,
 ) -> abuse.QuotaDecision:
-    """Check the estimated daily quota for a provisional caller identity."""
-    key = abuse.hash_caller(abuse.caller_identity(caller, client_host))
+    """Check the estimated daily quota for the active caller.
+
+    With verified auth the subject resolved before the guards is used, so
+    rotating ``X-User-ID`` cannot reset the daily budget. Auth-off behaviour
+    (the provisional header/host key) is unchanged.
+    """
+    subject = verified_subject_var.get() if settings.auth_enabled else None
+    if settings.auth_enabled and subject is None:
+        caller = None  # an unverified request is keyed on the peer host only
+    key = abuse.budget_key(caller, client_host, verified_subject=subject)
     return abuse.check_model_quota(key, prompt, answer)
 
 

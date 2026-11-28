@@ -471,3 +471,32 @@ def test_verifier_exception_text_never_reaches_client_or_logs(
     assert "secret-token-value" not in response.text
     assert "leaked-super-secret-token" not in caplog.text
     assert "secret-token-value" not in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# Object-ownership contract used by views/feedback (U1.1 / F14)
+# ---------------------------------------------------------------------------
+
+
+def test_object_ownership_enforce_uses_opaque_keys_and_verified_admin_override() -> None:
+    """Ownership-only enforce matches stored/caller keys and lets admins override.
+
+    Views pass owner ids; feedback passes salted audit hashes. Both are opaque
+    keys to ``enforce``; only a verified administrator role overrides a foreign
+    key, never a client-supplied role string.
+    """
+    stored_owner = "a" * 64
+    same_caller = "a" * 64
+    foreign_caller = "b" * 64
+
+    assert authz.enforce(Role.VIEWER, None, resource_owner=stored_owner, caller_id=same_caller)
+    assert not authz.enforce(
+        Role.VIEWER, None, resource_owner=stored_owner, caller_id=foreign_caller
+    )
+    assert authz.enforce(
+        "administrator", None, resource_owner=stored_owner, caller_id=foreign_caller
+    )
+    assert not authz.enforce(
+        "spoofed-administrator", None, resource_owner=stored_owner, caller_id=foreign_caller
+    )
+    assert not authz.enforce(Role.VIEWER, None, resource_owner=stored_owner, caller_id=None)

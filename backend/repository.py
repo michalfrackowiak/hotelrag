@@ -3,8 +3,10 @@
 Every analytical read goes through here so the dashboard and the RAG insight
 rebuild use the same WHERE predicates, column projection and deterministic
 ordering. Filter values are always bound parameters, never interpolated into SQL
-text, and row-level reads carry an explicit LIMIT and OFFSET. This module
-performs no aggregation in Pandas: the optional ``*_sql`` builders mirror the
+text. Aggregate/index source reads stay unbounded; row-level consumers must use
+the bounded helpers (``fetch_filtered_bookings_page`` / ``fetch_sample_rows``),
+which always carry an explicit LIMIT and OFFSET. This module performs no
+aggregation in Pandas: the optional ``*_sql`` builders mirror the
 column names of their ``metrics.py`` counterparts but group in PostgreSQL. No
 connection details or credentials are logged.
 """
@@ -165,19 +167,59 @@ def _ordered(statement: Select) -> Select:
 def build_booking_select(
     filters: AnalyticsFilters | None = None,
     columns: Sequence[str] | None = None,
+    *,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> Select:
-    """Build the parameterized analytical select for the given filters/columns."""
+    """Build the parameterized analytical select for the given filters/columns.
+
+    ``limit=None`` keeps the historical full read used by chart and insight
+    aggregation. When a ``limit`` is supplied it is validated together with
+    ``offset`` and applied after the deterministic ordering, so row-level
+    consumers get a reproducible, bounded page instead of the whole table.
+    """
     selected = list(ANALYTICAL_COLUMNS if columns is None else columns)
     statement = select(*(hotel_bookings.c[name] for name in selected))
-    return _ordered(apply_filters_to_select(statement, filters))
+    ordered = _ordered(apply_filters_to_select(statement, filters))
+    if limit is not None:
+        _validate_pagination(limit, offset)
+        ordered = ordered.limit(limit).offset(offset)
+    return ordered
 
 
 def fetch_filtered_bookings(
     filters: AnalyticsFilters | None = None,
     columns: Sequence[str] | None = None,
+    *,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> pd.DataFrame:
-    """Return only the requested analytical columns for the requested filters."""
-    return pd.read_sql(build_booking_select(filters, columns), con=engine)
+    """Return only the requested analytical columns for the requested filters.
+
+    Aggregation callers leave ``limit`` unset. Callers that render or export
+    individual rows should prefer :func:`fetch_filtered_bookings_page`.
+    """
+    return pd.read_sql(
+        build_booking_select(filters, columns, limit=limit, offset=offset), con=engine
+    )
+
+
+def fetch_filtered_bookings_page(
+    filters: AnalyticsFilters | None = None,
+    columns: Sequence[str] | None = None,
+    *,
+    limit: int = _DEFAULT_SAMPLE_LIMIT,
+    offset: int = 0,
+) -> pd.DataFrame:
+    """Bounded row-level variant of :func:`fetch_filtered_bookings`.
+
+    A validated LIMIT/OFFSET is always emitted (OFFSET 0 by default), keeping
+    the same filters, projection and deterministic order as the aggregate read
+    while preventing exports/charts/source inspection from materializing the
+    entire filtered table. ``columns`` should be an explicit allowlist for
+    client-facing callers.
+    """
+    return fetch_filtered_bookings(filters, columns, limit=limit, offset=offset)
 
 
 def build_sample_select(

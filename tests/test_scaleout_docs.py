@@ -1,10 +1,9 @@
-"""Contract tests for the Phase 5 P2 scale-out evaluation documentation.
+"""Documentation contract checks for the Phase 5 P2 scale-out evaluation.
 
-Standard library only: the tests read Markdown files from disk and check that
-the four options, the "NOT implemented" status, measurement language and the
-explicit no-benchmark disclaimer are present. No network, model, database,
-third-party packages or custom pytest markers are used. These tests never run
-a benchmark and never treat a PROPOSED threshold as an observation.
+These are static documentation checks only. They never run a benchmark and
+never treat a PROPOSED threshold as an observation or as drill evidence;
+actual scale-out evidence requires a measured run recorded separately.
+All required artifacts are mandatory: a missing ADR is a failure, not a skip.
 """
 
 import re
@@ -101,8 +100,7 @@ def test_decision_gates_include_workflow_and_decision_template() -> None:
 
 def test_optional_adrs_are_proposed_and_point_to_gates() -> None:
     for name, (path, option) in _ADR_DOCS.items():
-        if not path.is_file():
-            continue  # The ADRs are optional deliverables.
+        assert path.is_file(), f"missing required ADR: {name} ({path})"
         text = _text(path)
         lowered = text.lower()
         assert "proposed" in lowered and "not approved" in lowered, (
@@ -112,14 +110,3 @@ def test_optional_adrs_are_proposed_and_point_to_gates() -> None:
         assert "NOT implemented" in text, f"{name} does not state NOT implemented"
         assert "../scaleout/DECISION_GATES.md" in text, f"{name} does not link the gates"
         assert "../scaleout/EVALUATION.md" in text, f"{name} does not link the evaluation"
-
-
-def test_test_file_has_no_custom_markers_or_third_party_imports() -> None:
-    source = _text(Path(__file__))
-    lines = [line.strip() for line in source.splitlines()]
-    assert not any(line.startswith("import pytest") for line in lines)
-    assert not any(
-        line.startswith("pytest.mark") or line.startswith("@pytest.mark") for line in lines
-    )
-    assert "from pathlib import Path" in source
-    assert "import re" in source

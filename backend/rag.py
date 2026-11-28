@@ -10,14 +10,19 @@ from typing import Any, cast
 from uuid import uuid4
 
 import abuse
+import httpx
 import pandas as pd
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import JSONResponse
-from langchain.chains import create_history_aware_retriever, create_retrieval_chain
-from langchain.chains.combine_documents import create_stuff_documents_chain
-from langchain.prompts import PromptTemplate
+from langchain_classic.chains import create_history_aware_retriever, create_retrieval_chain
+from langchain_classic.chains.combine_documents import create_stuff_documents_chain
+
+# NOTE: langchain-community's FAISS integration is deprecated upstream; keep the
+# local FAISS store for v1 (D6) and migrate to a standalone integration only via
+# a superseding ADR. The warning is deliberately not suppressed.
 from langchain_community.vectorstores import FAISS
 from langchain_core.documents import Document
+from langchain_core.prompts import PromptTemplate
 from langchain_ollama import OllamaEmbeddings, OllamaLLM
 
 import metrics
@@ -329,14 +334,33 @@ def _remove_path(path: Path) -> None:
         path.unlink(missing_ok=True)
 
 
-# Constructor kwargs we pass to the pinned ``langchain_ollama==0.2.3`` classes.
+# Constructor kwargs we pass to the pinned ``langchain_ollama==1.2.0`` classes.
 # Both are Pydantic models that forbid unknown kwargs, so only names on these
-# allowlists are ever forwarded. Configuration values without a supported
-# constructor field (embedding dimensions, timeout, retries) stay config-only
-# and are documented in docs/PROVIDERS.md. In 0.2.x ``keep_alive`` belongs to
-# ``OllamaLLM`` only; ``OllamaEmbeddings`` has no such field.
-_EMBEDDING_KWARGS = frozenset({"model", "base_url", "temperature"})
-_LLM_KWARGS = frozenset({"model", "base_url", "temperature", "keep_alive", "num_predict"})
+# allowlists are ever forwarded. ``keep_alive`` belongs to ``OllamaLLM``
+# only; ``OllamaEmbeddings`` has no such field. Both classes accept
+# ``client_kwargs``, which they forward to the sync and async ``ollama``
+# clients; that is the supported route for a real per-request HTTP timeout.
+# ``ollama_embedding_dimensions`` is traceability metadata only: the pinned
+# embed API derives dimensions from the model and exposes no constructor field.
+_EMBEDDING_KWARGS = frozenset({"model", "base_url", "temperature", "client_kwargs"})
+_LLM_KWARGS = frozenset(
+    {"model", "base_url", "temperature", "keep_alive", "num_predict", "client_kwargs"}
+)
+
+# Network failures worth retrying at the chain boundary. The pinned SDK has no
+# constructor field or shared transport for retries (its ``client_kwargs`` dict
+# is passed to both sync and async httpx clients), so bounded retries live here.
+_TRANSIENT_MODEL_ERRORS: tuple[type[Exception], ...] = (
+    httpx.TimeoutException,
+    httpx.ConnectError,
+    httpx.NetworkError,
+    httpx.RemoteProtocolError,
+)
+
+
+def _ollama_client_kwargs() -> dict[str, Any]:
+    """Return HTTP-client kwargs supported by both ollama sync/async clients."""
+    return {"timeout": settings.ollama_request_timeout_seconds}
 
 
 def _ollama_embedding_kwargs() -> dict[str, Any]:
@@ -344,13 +368,14 @@ def _ollama_embedding_kwargs() -> dict[str, Any]:
 
     ``ollama_embedding_dimensions`` is deliberately excluded: the pinned embed
     API derives dimensions from the model and exposes no constructor field.
-    ``keep_alive`` is generation-only: 0.2.x ``OllamaEmbeddings`` forbids it.
+    ``keep_alive`` is generation-only: ``OllamaEmbeddings`` has no such field.
     Unset (None) optional values are skipped so SDK defaults still apply.
     """
     candidates = {
         "model": settings.ollama_embedding_model,
         "base_url": settings.ollama_base_url,
         "temperature": settings.ollama_temperature,
+        "client_kwargs": _ollama_client_kwargs(),
     }
     return {
         name: value
@@ -363,10 +388,11 @@ def _ollama_llm_kwargs() -> dict[str, Any]:
     """Return allowlisted kwargs for ``OllamaLLM``.
 
     ``ollama_max_tokens`` maps to ``num_predict`` (maximum generated tokens).
-    ``ollama_request_timeout_seconds`` and ``ollama_max_retries`` have no
-    constructor field in 0.2.3, so they are validated but have no runtime effect
-    (the timeout field belongs to the deprecated langchain_community client,
-    not to langchain_ollama). ``keep_alive`` is supported here only.
+    The request timeout goes through ``client_kwargs["timeout"]``, which the
+    pinned SDK forwards to its httpx-based clients. ``ollama_max_retries`` is
+    applied by :func:`_invoke_qa_chain` (bounded attempts), and
+    ``ollama_embedding_dimensions`` remains metadata only. ``keep_alive`` is
+    supported here only.
     """
     candidates = {
         "model": settings.ollama_llm_model,
@@ -374,12 +400,36 @@ def _ollama_llm_kwargs() -> dict[str, Any]:
         "temperature": settings.ollama_temperature,
         "keep_alive": settings.ollama_keep_alive,
         "num_predict": settings.ollama_max_tokens,
+        "client_kwargs": _ollama_client_kwargs(),
     }
     return {
         name: value
         for name, value in candidates.items()
         if name in _LLM_KWARGS and value is not None
     }
+
+
+def _invoke_qa_chain(chain: Any, inputs: dict[str, Any]) -> dict[str, Any]:
+    """Invoke generation with a bounded number of attempts on network errors.
+
+    Without a client-level timeout/retry this call could hang forever on a
+    stalled Ollama host. The timeout is set on the Ollama client; retries are
+    capped by ``OLLAMA_MAX_RETRIES`` and only cover transient network failures,
+    never application-level errors.
+    """
+    attempts = max(0, settings.ollama_max_retries) + 1
+    for attempt in range(1, attempts + 1):
+        try:
+            return chain.invoke(inputs)
+        except _TRANSIENT_MODEL_ERRORS:
+            if attempt == attempts:
+                raise
+            logger.warning(
+                "Transient Ollama error on generation attempt %d/%d; retrying",
+                attempt,
+                attempts,
+            )
+    raise AssertionError("unreachable: all generation attempts exhausted")
 
 
 def _build_embeddings() -> Any:
@@ -1043,10 +1093,10 @@ async def answer_question(
     # retrieval/model call. A denial is a fixed safe refusal with no citations;
     # the user question and refusal are still recorded in session history, but
     # clients see the unified 429 quota response (F17).
-    # Direct function calls (unit tests) bypass FastAPI DI, so the header can be
-    # a fastapi.params.Header object rather than a string. Normalize it first.
-    caller = x_user_id if isinstance(x_user_id, str) else None
-    decision = _quota_decision(user_query, caller)
+    # Verified-subject key (F15): ``current_owner`` already resolves the shared
+    # identity source, so rotating X-User-ID cannot reset a verified caller's
+    # budget. The header is used only in the auth-off fallback.
+    decision = _quota_decision(user_query, owner)
     if not decision.allowed:
         _record_answer(session_id, abuse.QUOTA_EXCEEDED_DETAIL, "refused", owner=owner)
         return JSONResponse(status_code=429, content=abuse.quota_error(_active_request_id()))
@@ -1068,8 +1118,9 @@ async def answer_question(
 
     insights_text = "\n".join([doc.page_content for doc, _ in retrieved])
 
-    result = qa_chain.invoke(
-        {"input": user_query, "chat_history": chat_history_str, "context": insights_text}
+    result = _invoke_qa_chain(
+        qa_chain,
+        {"input": user_query, "chat_history": chat_history_str, "context": insights_text},
     )
     return _record_answer(
         session_id, result["answer"], "answered", _citations_from(retrieved), owner=owner

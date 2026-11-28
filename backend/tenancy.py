@@ -364,7 +364,7 @@ def assert_same_tenant(
 # match the source code, not a target design; tests/test_tenancy.py re-derives
 # these statuses from the files themselves and fails if this table drifts.
 _TENANT_LAYER_STATUS: dict[str, str] = {
-    LAYER_DATABASE: SCOPE_NONE,
+    LAYER_DATABASE: SCOPE_PARTIAL,
     LAYER_CACHE: SCOPE_PARTIAL,
     LAYER_FAISS_DOCUMENTS: SCOPE_NONE,
     LAYER_CONVERSATIONS: SCOPE_PARTIAL,
@@ -376,8 +376,9 @@ _TENANT_LAYER_STATUS: dict[str, str] = {
 _TENANT_LAYER_EVIDENCE: dict[str, str] = {
     LAYER_DATABASE: (
         "backend/repository.py apply_filters_to_select() applies only "
-        "AnalyticsFilters predicates; backend/models.py has no tenant_id or "
-        "property_id column, so no query is tenant-scoped."
+        "AnalyticsFilters predicates; backend/models.py now maps the nullable "
+        "tenant_id/property_id schema-prep columns from migration 0004, but no "
+        "repository query is tenant-scoped (single-tenant v1, D3)."
     ),
     LAYER_CACHE: (
         "backend/cache.py build_key() hashes a normalized X-User-ID header "
@@ -425,7 +426,10 @@ def tenant_scope_report() -> dict[str, dict[str, str]]:
         layer: {
             "status": status,
             "evidence": _TENANT_LAYER_EVIDENCE[layer],
-            "blocked_by": "ADR-0003 (proposed): human sign-off and call-site wiring",
+            "blocked_by": (
+                "ADR-0003 accepted single-tenant v1 (D3); multi-tenancy needs a "
+                "superseding ADR and call-site wiring"
+            ),
         }
         for layer, status in _TENANT_LAYER_STATUS.items()
     }

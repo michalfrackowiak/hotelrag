@@ -342,7 +342,15 @@ class SessionStore:
         if session is not None and owner is not None and session.owner != owner_from_header(owner):
             raise SessionNotFoundError
         if session is None:
-            session = ChatSession(last_active=now, owner=owner_from_header(owner))
+            # Use the caller's `now` for both timestamps: computing them from
+            # separate clocks made updated_at slightly earlier than created_at
+            # on the first message (a timing-dependent test failure).
+            session = ChatSession(
+                last_active=now,
+                owner=owner_from_header(owner),
+                created_at=now,
+                updated_at=now,
+            )
             self._sessions[normalized] = session
         else:
             session.last_active = now

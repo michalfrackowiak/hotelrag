@@ -7,13 +7,14 @@ a salted hash of the session id instead of the raw id, and every comment passes
 through a conservative PII redactor before it is stored, so human reviewers
 never see raw email addresses or phone numbers.
 
-PROVISIONAL IDENTITY — NOT AUTHENTICATION: the optional ``X-User-ID`` header is
-client-supplied (spoofable) and defaults to ``anonymous``. It is hashed and kept
-as an internal audit correlation key only; it is never returned in a review and
-is never used as real authorization. Delete/redact require the same audit key
-that submitted the record, which is a privacy safeguard, not an access-control
-decision. Gating human feedback review behind the approved role matrix requires
-verified identity first (D1/D2; see ``docs/FEEDBACK.md``).
+IDENTITY: ownership comes from ``sessions.current_owner`` — the verified
+identity subject when ``AUTH_ENABLED=true``, otherwise the provisional
+``X-User-ID`` header (default ``anonymous``). A spoofed header is ignored once
+verified identity is on. The owner is salt-hashed before storage and used only
+as an internal audit correlation key; it is never returned in a review or
+logged in raw form. Delete/redact/review use ``authorization.enforce`` in
+ownership-only mode (owner or verified administrator), with no permission
+gating enabled by default (D1/D2; see ``docs/FEEDBACK.md``).
 
 State is process-local and bounded by ``MAX_RECORDS`` with FIFO eviction. There
 is no database, no network call, and no persistence across restarts.
@@ -34,8 +35,13 @@ from typing import Any, Literal
 from uuid import uuid4
 
 import abuse
+import authorization as authz
+import identity
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
+
+from config import settings
+from sessions import current_owner
 
 router = APIRouter()
 
@@ -44,6 +50,9 @@ MAX_SESSION_ID_LENGTH = 128
 MAX_COMMENT_LENGTH = 1000
 MAX_OPTIONAL_ID_LENGTH = 64
 MAX_RECORDS = 1000
+# Unverified callers are pinned to viewer for object decisions; X-User-Role is
+# never trusted here. Verified roles are supplied by _caller_roles().
+DEFAULT_ROLES: tuple[authz.Role | str, ...] = (authz.Role.VIEWER,)
 
 REDACTED_EMAIL = "[redacted-email]"
 REDACTED_PHONE = "[redacted-phone]"
@@ -306,11 +315,37 @@ class FeedbackStore:
                 self._records.popitem(last=False)
             return entry.snapshot()
 
-    def list_review(self, limit: int | None = None) -> list[dict[str, object]]:
-        """Return newest-first privacy-safe snapshots for human review."""
+    @staticmethod
+    def _owns(
+        entry: _FeedbackEntry,
+        audit_id: str | None,
+        roles: tuple[authz.Role | str, ...],
+    ) -> bool:
+        """Apply owner-or-administrator to hashed correlation keys only."""
+        caller_hash = hash_session_id(audit_id_from_header(audit_id))
+        return any(
+            authz.enforce(role, None, resource_owner=entry.audit_hash, caller_id=caller_hash)
+            for role in roles
+        )
+
+    def list_review(
+        self,
+        limit: int | None = None,
+        *,
+        audit_id: str | None = None,
+        roles: tuple[authz.Role | str, ...] = DEFAULT_ROLES,
+    ) -> list[dict[str, object]]:
+        """Return newest-first privacy-safe snapshots for human review.
+
+        Without ``audit_id`` the historical global review list is kept (the
+        default, used while auth is off). With one, only records owned by that
+        caller — or any record for a verified administrator — are returned.
+        """
         with self._lock:
             entries = list(self._records.values())
         entries.sort(key=lambda entry: (entry.created_at, entry.id), reverse=True)
+        if audit_id is not None:
+            entries = [entry for entry in entries if self._owns(entry, audit_id, roles)]
         if limit is not None:
             entries = entries[:limit]
         return [entry.snapshot() for entry in entries]
@@ -328,24 +363,32 @@ class FeedbackStore:
             "linked_to_eval": sum(entry.eval_case_id is not None for entry in entries),
         }
 
-    def delete(self, feedback_id: str, audit_id: str | None = None) -> bool:
-        """Hard-delete one record; a mismatched audit key looks like 404."""
+    def delete(
+        self,
+        feedback_id: str,
+        audit_id: str | None = None,
+        roles: tuple[authz.Role | str, ...] = DEFAULT_ROLES,
+    ) -> bool:
+        """Hard-delete one owned record; a mismatched audit key looks like 404."""
         key = (feedback_id or "").strip()
-        audit_hash = hash_session_id(audit_id_from_header(audit_id))
         with self._lock:
             entry = self._records.get(key)
-            if entry is None or not secrets.compare_digest(entry.audit_hash, audit_hash):
+            if entry is None or not self._owns(entry, audit_id, roles):
                 return False
             del self._records[key]
             return True
 
-    def redact(self, feedback_id: str, audit_id: str | None = None) -> dict[str, object] | None:
-        """Withdraw a comment without deleting the linkage metadata."""
+    def redact(
+        self,
+        feedback_id: str,
+        audit_id: str | None = None,
+        roles: tuple[authz.Role | str, ...] = DEFAULT_ROLES,
+    ) -> dict[str, object] | None:
+        """Withdraw a comment from an owned record without deleting its metadata."""
         key = (feedback_id or "").strip()
-        audit_hash = hash_session_id(audit_id_from_header(audit_id))
         with self._lock:
             entry = self._records.get(key)
-            if entry is None or not secrets.compare_digest(entry.audit_hash, audit_hash):
+            if entry is None or not self._owns(entry, audit_id, roles):
                 return None
             entry.comment = None
             return entry.snapshot()
@@ -375,6 +418,15 @@ def _feedback_errors():
 # ---------------------------------------------------------------------------
 
 
+async def _caller_roles(authorization: str | None) -> tuple[authz.Role | str, ...]:
+    """Return roles for object decisions; unverified headers never elevate."""
+    if not settings.auth_enabled:
+        return DEFAULT_ROLES
+    context = await identity.current_identity(authorization)
+    roles = tuple(role for role in getattr(context, "roles", ()) if isinstance(role, str))
+    return roles or DEFAULT_ROLES
+
+
 @router.post(
     "/feedback",
     response_model=FeedbackRecord,
@@ -383,10 +435,12 @@ def _feedback_errors():
 async def submit_feedback(
     request: FeedbackCreate,
     user_id: str | None = Header(default=None, alias="X-User-ID", max_length=MAX_SESSION_ID_LENGTH),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, object]:
     """Capture one rating/comment with version and evaluation linkage."""
+    owner = await current_owner(user_id, authorization)
     with _feedback_errors():
-        return feedback_store.submit(request, audit_id_from_header(user_id))
+        return feedback_store.submit(request, audit_id=owner)
 
 
 @router.get(
@@ -394,8 +448,16 @@ async def submit_feedback(
     response_model=FeedbackSummary,
     responses=_ERROR_RESPONSES,
 )
-async def feedback_summary() -> dict[str, int]:
-    """Return aggregate counts across retained feedback."""
+async def feedback_summary(
+    x_user_id: str | None = Header(default=None, alias="X-User-ID"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
+) -> dict[str, int]:
+    """Return aggregate counts across retained feedback.
+
+    The owner is resolved through the same fail-closed identity path as every
+    other feedback route; the aggregate itself contains no object-level data.
+    """
+    await current_owner(x_user_id, authorization)
     return feedback_store.summary()
 
 
@@ -406,9 +468,17 @@ async def feedback_summary() -> dict[str, int]:
 )
 async def review_feedback(
     limit: int | None = Query(default=None, ge=1, le=MAX_RECORDS),
+    user_id: str | None = Header(default=None, alias="X-User-ID", max_length=MAX_SESSION_ID_LENGTH),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, object]:
     """List privacy-safe feedback for review; no raw session ids or PII."""
-    items = feedback_store.list_review(limit)
+    owner = await current_owner(user_id, authorization)
+    roles = await _caller_roles(authorization)
+    # Provisional mode keeps the historical global review list; with verified
+    # identity a caller sees only its own feedback, an administrator sees all.
+    items = feedback_store.list_review(
+        limit, audit_id=owner if settings.auth_enabled else None, roles=roles
+    )
     return {"items": items, "count": len(items)}
 
 
@@ -420,15 +490,19 @@ async def review_feedback(
 async def redact_feedback(
     feedback_id: str,
     user_id: str | None = Header(default=None, alias="X-User-ID", max_length=MAX_SESSION_ID_LENGTH),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, object]:
     """Withdraw a comment while keeping the record and its linkage metadata."""
+    owner = await current_owner(user_id, authorization)
+    roles = await _caller_roles(authorization)
     with _feedback_errors():
-        snapshot = feedback_store.redact(feedback_id, audit_id_from_header(user_id))
+        snapshot = feedback_store.redact(feedback_id, audit_id=owner, roles=roles)
     if snapshot is None:
         raise HTTPException(status_code=404, detail=_NOT_FOUND_DETAIL)
-    # Redaction withdraws a comment; audited as an update. The comment text is
-    # never passed to the audit helper.
-    abuse.audit_action("update", target_id=feedback_id, caller=audit_id_from_header(user_id))
+    # Redaction withdraws a comment; audited as an update. Only the resolved
+    # owner key reaches the audit helper, which salt-hashes it; comment text and
+    # raw headers are never passed through.
+    abuse.audit_action("update", target_id=feedback_id, caller=owner)
     return snapshot
 
 
@@ -440,11 +514,14 @@ async def redact_feedback(
 async def delete_feedback(
     feedback_id: str,
     user_id: str | None = Header(default=None, alias="X-User-ID", max_length=MAX_SESSION_ID_LENGTH),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, bool]:
-    """Hard-delete one record; unknown ids and other audit keys look alike."""
+    """Hard-delete one owned record; unknown ids and other owners look alike."""
+    owner = await current_owner(user_id, authorization)
+    roles = await _caller_roles(authorization)
     with _feedback_errors():
-        deleted = feedback_store.delete(feedback_id, audit_id_from_header(user_id))
+        deleted = feedback_store.delete(feedback_id, audit_id=owner, roles=roles)
     if not deleted:
         raise HTTPException(status_code=404, detail=_NOT_FOUND_DETAIL)
-    abuse.audit_action("delete", target_id=feedback_id, caller=audit_id_from_header(user_id))
+    abuse.audit_action("delete", target_id=feedback_id, caller=owner)
     return {"deleted": True}

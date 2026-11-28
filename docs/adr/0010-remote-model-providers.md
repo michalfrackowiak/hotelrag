@@ -17,8 +17,8 @@
 other value. `backend/rag.py` builds `OllamaEmbeddings` (`nomic-embed-text:latest`)
 and `OllamaLLM` (`phi4:latest`) from `settings.ollama_base_url`; the optional
 Compose `ollama` profile keeps models in `ollama_data`. Provider settings are
-configurable without code edits, but embedding dimensions, request timeout and
-retries are validated metadata only (see `docs/PROVIDERS.md`).
+configurable without code edits; timeout and retries are enforced at runtime
+while embedding dimensions remain traceability metadata (see `docs/PROVIDERS.md`).
 
 ADR-0006 is accepted for v1 as local Ollama only; by owner decision 2026-11-26
 remote providers are not permitted. It lists the governance, redaction,

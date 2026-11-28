@@ -40,7 +40,7 @@ REQUIRED_FIELDS = (
     "expected_period",
     "expected_source",
     "acceptable_answers",
-    "review_status",
+    "mechanical_check_passed",
 )
 FILTER_KEYS = frozenset(
     {"hotel", "country", "arrival_date_year", "is_canceled", "month_from", "month_to"}
@@ -86,8 +86,10 @@ def test_every_case_has_all_required_fields() -> None:
             or not all(isinstance(answer, str) and answer.strip() for answer in answers)
         ):
             problems.append(f"{case_id}: acceptable_answers must hold 1-3 non-empty strings")
-        if case.get("review_status") != "reviewed":
-            problems.append(f"{case_id}: review_status must be 'reviewed'")
+        # A structural check only: this field must not impersonate human review
+        # or an approved RAG quality score (both remain PROPOSED under D4).
+        if case.get("mechanical_check_passed") is not True:
+            problems.append(f"{case_id}: mechanical_check_passed must be true")
         metrics = case.get("expected_metrics")
         if not isinstance(metrics, list) or not all(
             isinstance(item, str) and item for item in metrics

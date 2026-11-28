@@ -240,6 +240,24 @@ MODEL_FIELDS: tuple[FieldClassification, ...] = (
         retention=ANALYTICS_RAW,
         redaction=KEEP,
     ),
+    _field(
+        "tenant_id",
+        INTERNAL,
+        pii=False,
+        exportable=False,
+        retention=ANALYTICS_RAW,
+        redaction=DROP,
+        note="Schema-prep column from migration 0004; no tenant scoping in v1 (D3).",
+    ),
+    _field(
+        "property_id",
+        INTERNAL,
+        pii=False,
+        exportable=False,
+        retention=ANALYTICS_RAW,
+        redaction=DROP,
+        note="Schema-prep column from migration 0004; no tenant scoping in v1 (D3).",
+    ),
 )
 
 # Semantic classes: computed metric outputs and feedback/audit fields. These

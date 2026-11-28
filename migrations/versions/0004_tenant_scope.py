@@ -19,10 +19,10 @@ will apply; without it every scoped analytical query would scan the table.
 The connection URL is supplied by ``migrations/env.py`` from env-based
 settings; there are no hardcoded credentials or URLs here.
 
-Model sync (parent owns ``backend/models.py``): add ``tenant_id`` and
-``property_id`` mapped String columns with ``server_default="default"`` and the
-``ix_hotel_bookings_tenant_property`` index to the same table, then make every
-repository read and import/insert path carry the verified scope.
+Model sync: ``backend/models.py`` declares the same ``tenant_id`` and
+``property_id`` nullable String columns with ``server_default="default"`` and
+the ``ix_hotel_bookings_tenant_property`` index so ``Base.metadata`` matches
+this migration. Repository reads remain unscoped until a new ADR reopens D3.
 """
 
 import sqlalchemy as sa

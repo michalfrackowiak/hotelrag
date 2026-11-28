@@ -24,20 +24,21 @@ package change is needed to tune any of them.
 | `OLLAMA_LLM_MODEL` | `phi4:latest` | model tag string | Generation client. |
 | `OLLAMA_EMBEDDING_DIMENSIONS` | unset (`None`) | positive integer or unset | **Validated but currently has no runtime effect (metadata only).** Ollama derives dimensions from the model and the pinned SDK has no constructor field for them. |
 | `OLLAMA_TEMPERATURE` | `0.0` | finite number `0..2` | Passed to both clients. `0.0` is deterministic; Ollama's implicit default was higher before this was configurable. |
-| `OLLAMA_REQUEST_TIMEOUT_SECONDS` | `120.0` | finite number `> 0`, at most `3600` | **Validated but currently has no runtime effect (metadata only).** `langchain_ollama==0.2.3` has no `timeout` constructor field on either client (that field belongs to the deprecated `langchain_community` client). |
-| `OLLAMA_MAX_RETRIES` | `2` | integer `0..5` | **Validated but currently has no runtime effect (metadata only).** `langchain_ollama==0.2.3` exposes no retry constructor field. |
+| `OLLAMA_REQUEST_TIMEOUT_SECONDS` | `120.0` | finite number `> 0`, at most `3600` | Forwarded to `langchain_ollama==1.2.0` through `client_kwargs["timeout"]` on both clients, so a stalled Ollama host cannot hang `/ask`. |
+| `OLLAMA_MAX_RETRIES` | `2` | integer `0..5` | Bounded retries for transient generation failures at the `/ask` chain-invocation boundary (the SDK has no retry constructor field). |
 | `OLLAMA_MAX_TOKENS` | unset (`None`) | positive integer or unset | Generation `num_predict` (maximum generated tokens). Unset keeps the provider default. |
-| `OLLAMA_KEEP_ALIVE` | unset (`None`) | non-blank string (for example `5m`, `1h`) or unset/blank | Generation only: passed to `OllamaLLM`; blank means "use the Ollama default". 0.2.x `OllamaEmbeddings` forbids `keep_alive`, so it is never forwarded to embeddings. |
+| `OLLAMA_KEEP_ALIVE` | unset (`None`) | non-blank string (for example `5m`, `1h`) or unset/blank | Generation only: passed to `OllamaLLM`; blank means "use the Ollama default". `OllamaEmbeddings` has no `keep_alive` field, so it is never forwarded to embeddings. |
 | `RAG_RETRIEVAL_K` | `4` | integer `1..20` | Number of insights retrieved for answer context and citations. The QA chain's own LangChain retriever is unchanged. |
 
 `rag.py` constructs the clients through `_build_embeddings()` and
 `_build_llm()`. Each helper forwards **only** an explicit allowlist of kwargs
-that are valid for the pinned `langchain_ollama==0.2.3` API: `model`, `base_url`
-and `temperature` for embeddings, plus `keep_alive` and `num_predict` for
-generation. Settings without a supported constructor field (embedding
-dimensions, timeout, retries, and `keep_alive` for embeddings) are skipped
-rather than risking a validation error. Removing an optional line from `.env`
-(or leaving it unset) uses the provider default.
+that are valid for the pinned `langchain_ollama==1.2.0` API: `model`, `base_url`,
+`temperature` and `client_kwargs` (carrying the request timeout) for embeddings,
+plus `keep_alive`, `num_predict` and `client_kwargs` for generation. Bounded
+retries are applied at the `/ask` invocation boundary; embedding dimensions and
+`keep_alive` for embeddings remain traceability-only because the SDK derives
+them or forbids them. Removing an optional line from `.env` (or leaving it
+unset) uses the provider default.
 
 ## Changing settings without code edits
 
@@ -59,10 +60,9 @@ vector space: treat it as a full index rebuild and re-run evaluation before
 rollout. The default `RAG_INDEX_RECOVERY_MODE=rebuild` recovers a missing or
 stale index, but a deliberate model change should be planned, not left to
 recovery. Generation-only changes (temperature, token limit, keep-alive) reuse
-the existing index. Timeout, embedding dimensions and retries are validated but
-currently have no runtime effect (metadata only) because the pinned SDK has no
-matching constructor fields; they are candidates for the future provider work
-described in ADR-0006.
+the existing index. The timeout is forwarded to both Ollama clients and retries
+bound transient generation failures at `/ask`; embedding dimensions remain
+traceability metadata because the SDK derives them from the model.
 
 ## Versioned prompt, model and index traceability
 

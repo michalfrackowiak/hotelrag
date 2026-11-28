@@ -1,20 +1,37 @@
 # Direct runtime dependency source of truth.
 # Target runtime: Python 3.11 (see .python-version).
-# Regenerate the compiled lock with pip-compile (see README.md).
-fastapi
+# Regenerate the full transitive lock (the command is recorded in the lock header):
+#   python -m pip install "pip-tools==7.7.0"
+#   pip-compile requirements.in --output-file requirements.lock.txt --generate-hashes
+# Versions below are the audited set: a full resolve at these pins has zero known
+# PyPI/OSV advisories. Keep the pins together when regenerating the lock.
+fastapi==0.165.0
 uvicorn
 pandas
 matplotlib
 seaborn
-streamlit
-requests
+streamlit==1.66.1
+requests==2.33.0
 sqlalchemy
 alembic
-langchain
-langchain-community
-langchain_ollama
+# The LangChain family is pinned as a set on the 1.x stack: the 0.3.x chain
+# builders carry known security advisories, so chain builders now come from
+# `langchain-classic` and prompts from `langchain-core`. Ollama is the only
+# accepted provider (DECISIONS.md D5); this is a library upgrade, not a provider
+# change.
+langchain==1.5.2
+langchain-community==0.4.2
+langchain-ollama==1.2.0
+langchain-classic==1.1.0
+# Transitive members of the audited set, pinned explicitly for reproducibility.
+langchain-core==1.8.5
+langchain-text-splitters==1.1.2
+langsmith==0.14.9
+langgraph==1.2.24
+starlette==1.10.0
+pillow==13.0.0
 faiss-cpu
 pydantic
-pydantic-settings
+pydantic-settings==2.10.1
 plotly
 psycopg2-binary

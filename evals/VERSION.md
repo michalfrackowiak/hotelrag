@@ -26,7 +26,7 @@ run; it is **not** itself a model-quality result.
 
 Every case has: `id`, `question`, `category`, `expected_classification`,
 `expected_metrics`, `expected_filters`, `expected_period`, `expected_source`,
-`acceptable_answers`, and `review_status`.
+`acceptable_answers`, and `mechanical_check_passed`.
 
 - `expected_classification` (`supported` / `ambiguous` / `unsupported`) matches
   the deterministic keyword rules in `backend/safety.py`. All 110 labels were
@@ -62,9 +62,9 @@ Every case has: `id`, `question`, `category`, `expected_classification`,
 4. Lines are stable and append-only within v1: add new cases with the next free
    id, never renumber or silently change an existing case.
 
-### What `review_status` means
+### What `mechanical_check_passed` means
 
-`"reviewed"` means the case passed the mechanical checks above: the wording is
+`true` means the case passed the mechanical checks above: the wording is
 stable, the expected classification matches the deterministic gate, and every
 numeric answer is derivable from the golden fixtures under the documented metric
 and filter semantics. It does **not** mean a human has signed off the case.

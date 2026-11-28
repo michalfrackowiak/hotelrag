@@ -16,6 +16,8 @@ import pytest
 from fastapi import HTTPException
 
 import analytics
+import metrics
+import repository
 
 _EXPECTED_CHART_KEYS = {
     "revenue_trend",
@@ -236,3 +238,44 @@ def test_empty_dataset_returns_404_with_safe_detail(
     assert error.status_code == golden_expected["empty_dataset"]["status_code"]
     assert error.detail == golden_expected["empty_dataset"]["detail"]
     assert "password" not in str(error.detail).lower()
+
+
+def test_null_stay_counts_match_golden_means_and_the_sql_twin(
+    golden_df: pd.DataFrame, golden_expected: dict
+) -> None:
+    """F7: NaN nights are zero-filled before the mean, as SQL COALESCE does.
+
+    The golden zero-stay row is already 0/0, so replacing its counts with NaN
+    must leave every expected mean unchanged. Before the fix Pandas excluded
+    the row from the week/weekend means while ``total_stay`` included it as 0,
+    so the dashboard and SQL disagreed and week + weekend != total.
+    """
+    frame = golden_df.copy()
+    row_index = golden_expected["zero_stay_row"]["row_index"]
+    frame.loc[row_index, "stays_in_week_nights"] = float("nan")
+    frame.loc[row_index, "stays_in_weekend_nights"] = float("nan")
+
+    prepared = metrics.prepare_bookings(frame)
+    assert prepared.loc[row_index, "stays_in_week_nights"] == 0
+    assert prepared.loc[row_index, "stays_in_weekend_nights"] == 0
+    assert (
+        prepared["stays_in_week_nights"] + prepared["stays_in_weekend_nights"]
+        == prepared["total_stay"]
+    ).all()
+
+    city = metrics.stay_by_hotel(frame).set_index("hotel").loc["City Hotel"]
+    expected = golden_expected["stay_by_hotel"]["City Hotel"]
+    for column in ("stays_in_week_nights", "stays_in_weekend_nights"):
+        assert city[column] == pytest.approx(expected[column])
+    assert city["total_stay"] == pytest.approx(
+        expected["stays_in_week_nights"] + expected["stays_in_weekend_nights"]
+    )
+    assert city["stays_in_week_nights"] + city["stays_in_weekend_nights"] == pytest.approx(
+        city["total_stay"]
+    )
+
+    sql = str(
+        repository.build_stay_by_hotel_select().compile(compile_kwargs={"literal_binds": True})
+    ).lower()
+    assert sql.count("coalesce") >= 2  # both stay columns coalesced before avg
+    assert pd.isna(frame.loc[row_index, "stays_in_week_nights"])  # caller's frame untouched

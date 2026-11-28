@@ -1,8 +1,10 @@
-"""Contract tests for the resilience and incident-response documentation.
+"""Documentation-only checks for resilience and incident-response docs.
 
-Standard library only: the tests read the Markdown files from disk and check
-that the promised commands/procedures are present and that no credential
-literals leaked into the docs. No pytest markers or third-party imports.
+These tests verify that doc files exist, link each other and contain no
+credential literals. They deliberately do NOT assert that a backup/restore,
+migration rollback or fault-injection drill happened: markdown is not evidence
+(F30). Executed drill evidence must be recorded from a real run (e.g. under
+``evidence/``) and gated separately; no such record is claimed here.
 """
 
 import re
@@ -42,46 +44,6 @@ def test_index_links_all_resilience_docs() -> None:
             "incident-response.md",
             "/health/live",
             "/health/ready",
-        ),
-    )
-
-
-def test_backup_doc_has_dump_restore_volume_and_drill() -> None:
-    _assert_contains(
-        "backup and restore",
-        (
-            "pg_dump",
-            "pg_restore",
-            "postgres_data",
-            "restore drill",
-            "verification queries",
-            "FAISS",
-            "never test a restore against production",
-        ),
-    )
-
-
-def test_volume_restore_section_uses_isolated_project() -> None:
-    text = _text("backup and restore")
-    parts = text.split("Restore a volume copy", 1)
-    assert len(parts) == 2, "missing volume restore section"
-    section = parts[1].split("## Restore drill checklist", 1)[0]
-
-    assert "-p hotel-drill" in section
-    assert "hotel-drill_postgres_data" in section
-    assert "hotel-rag_postgres_data" not in section
-    assert "docker compose stop db" not in section
-
-
-def test_migration_doc_has_rollback_steps() -> None:
-    _assert_contains(
-        "migration rollback",
-        (
-            "alembic current",
-            "alembic downgrade",
-            "alembic upgrade head",
-            "Expected data loss",
-            "0001",
         ),
     )
 

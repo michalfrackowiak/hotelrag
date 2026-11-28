@@ -6,6 +6,7 @@ the imports router. The shared conftest installs non-secret settings before any
 backend module is imported.
 """
 
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -311,6 +312,10 @@ def test_rollback_is_idempotent_and_only_deletes_recorded_ids(
 def test_delete_ids_batches_and_uses_bound_parameters() -> None:
     executed: list[Any] = []
 
+    class _Result:
+        def __init__(self, count: int) -> None:
+            self.rowcount = count
+
     class _Connection:
         def __enter__(self) -> "_Connection":
             return self
@@ -318,8 +323,10 @@ def test_delete_ids_batches_and_uses_bound_parameters() -> None:
         def __exit__(self, *args: Any) -> bool:
             return False
 
-        def execute(self, statement: Any, *args: Any) -> None:
+        def execute(self, statement: Any, *args: Any) -> _Result:
             executed.append(statement)
+            bound = next(iter(statement.compile().params.values()))
+            return _Result(len(bound))
 
     class _Engine:
         def begin(self) -> _Connection:
@@ -331,6 +338,88 @@ def test_delete_ids_batches_and_uses_bound_parameters() -> None:
     assert len(executed) == 2
     for statement in executed:
         assert len(statement.compile().params) <= imports.MAX_ROLLBACK_BATCH
+
+
+def test_delete_ids_counts_actual_rowcount_not_batch_length() -> None:
+    """F11: rows already removed by another path must not be counted again."""
+    executed: list[Any] = []
+
+    class _Result:
+        def __init__(self, count: int) -> None:
+            self.rowcount = count
+
+    class _Connection:
+        def __enter__(self) -> "_Connection":
+            return self
+
+        def __exit__(self, *args: Any) -> bool:
+            return False
+
+        def execute(self, statement: Any, *args: Any) -> _Result:
+            executed.append(statement)
+            # The batch contains three ids but only one row still exists.
+            return _Result(1)
+
+    class _Engine:
+        def begin(self) -> _Connection:
+            return _Connection()
+
+    assert imports._delete_ids(_Engine(), [10, 11, 12]) == 1
+    assert len(executed) == 1
+
+
+def test_rollback_releases_the_history_lock_across_db_io(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F11: history reads stay responsive and concurrent rollbacks re-check."""
+    monkeypatch.setattr(imports, "_resolve_engine", lambda engine: object())
+    monkeypatch.setattr(imports, "_insert_records", lambda engine, records: [11, 12])
+    # Main thread joins the barrier too, so both rollbacks are inside I/O
+    # before the probe checks that the history lock is free.
+    barrier = threading.Barrier(3, timeout=5)
+    release = threading.Event()
+
+    def _slow_delete(engine: Any, ids: list[int]) -> int:
+        barrier.wait()
+        assert release.wait(5), "rollback DB I/O was not released"
+        return 2
+
+    monkeypatch.setattr(imports, "_delete_ids", _slow_delete)
+    result = imports.execute_import(_HEADER + _row() + _row(hotel="Resort Hotel"))
+
+    outcomes: list[imports.RollbackResult] = []
+
+    def _rollback(user_id: str) -> None:
+        outcomes.append(imports.import_history.rollback(result.import_id, user_id=user_id))
+
+    threads = [threading.Thread(target=_rollback, args=(user_id,)) for user_id in ("alice", "bob")]
+    for thread in threads:
+        thread.start()
+    barrier.wait()  # both rollback calls are now inside the fake DB I/O
+
+    # A reader must be able to take the history lock while I/O is in flight.
+    probe: list[object] = []
+
+    def _read_history() -> None:
+        probe.append(imports.import_history.get(result.import_id))
+
+    reader = threading.Thread(target=_read_history, daemon=True)
+    reader.start()
+    reader.join(timeout=2)
+    assert not reader.is_alive(), "the history lock was held across database I/O"
+    assert probe and getattr(probe[0], "rolled_back", None) is False
+
+    release.set()
+    for thread in threads:
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+
+    confirmed = [item for item in outcomes if not item.already_rolled_back]
+    skipped = [item for item in outcomes if item.already_rolled_back]
+    assert len(confirmed) == 1
+    assert len(skipped) == 1
+    assert confirmed[0].deleted == 2
+    assert skipped[0].deleted == 0
 
 
 def test_unknown_import_ids_return_404(client: TestClient) -> None:

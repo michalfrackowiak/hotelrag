@@ -54,6 +54,16 @@ AUDIT_ACTIONS = frozenset(
         "delete",
         "share",
         "synthetic_generate",
+        # HTTP-layer events (F18): egress, chat, conversation/session mutations
+        # and denied access. Feature modules keep their existing actions.
+        "ask",
+        "export",
+        "conversation_create",
+        "conversation_update",
+        "conversation_delete",
+        "session_delete",
+        "session_cleanup",
+        "access_denied",
     }
 )
 AUDIT_OUTCOMES = frozenset({"success", "failure", "denied"})
@@ -101,6 +111,32 @@ def hash_caller(identity: str | None) -> str:
     """Return a salted SHA-256 digest of a normalized caller identity."""
     normalized = (identity or "").strip()[:MAX_IDENTITY_LENGTH] or ANONYMOUS_CALLER
     return hashlib.sha256(f"{_SALT}\0{normalized}".encode()).hexdigest()
+
+
+def client_host_key(client_host: str | None) -> str:
+    """Return a coarse key derived only from the TCP peer (never a header)."""
+    return hash_caller(caller_identity(None, client_host))
+
+
+def budget_key(
+    user_id: str | None,
+    client_host: str | None,
+    *,
+    verified_subject: str | None = None,
+) -> str:
+    """Return the budget key for rate limits and token quotas.
+
+    A subject supplied by a *verified* identity context always wins: the
+    ``X-User-ID`` header is never consulted in that case, so rotating it cannot
+    reset a budget. Without a verified subject the provisional header/host key
+    is kept unchanged, preserving the documented AUTH_ENABLED=false behaviour.
+    Verified-auth callers with no usable subject must pass ``user_id=None`` so
+    an unauthenticated request is keyed on the peer host alone.
+    """
+    subject = (verified_subject or "").strip()
+    if subject and subject != ANONYMOUS_CALLER:
+        return f"verified:{hash_caller(subject[:MAX_IDENTITY_LENGTH])}"
+    return hash_caller(caller_identity(user_id, client_host))
 
 
 def set_request_id_provider(provider: Callable[[], str] | None) -> None:

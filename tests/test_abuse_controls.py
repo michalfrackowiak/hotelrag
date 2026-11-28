@@ -10,6 +10,7 @@ import logging
 import re
 
 import abuse
+import identity
 import pytest
 from fastapi.testclient import TestClient
 
@@ -151,6 +152,72 @@ def test_disabled_rate_limit_config_skips_enforcement(
 
 
 # ---------------------------------------------------------------------------
+# F15/F24: verified-subject keys and the pre-guard IP budget
+# ---------------------------------------------------------------------------
+
+
+def test_budget_key_prefers_verified_subject_over_spoofable_header() -> None:
+    first = abuse.budget_key("spoof-a", "10.0.0.1", verified_subject="alice")
+    second = abuse.budget_key("spoof-b", "10.0.0.2", verified_subject="alice")
+
+    assert first.startswith("verified:")
+    assert first == second  # rotating either header or host does not move the key
+    assert first != abuse.budget_key("spoof-a", "10.0.0.1")  # auth-off default
+    assert abuse.budget_key("spoof-a", "10.0.0.1") != abuse.budget_key("spoof-b", "10.0.0.1")
+    # A verified-auth request with no usable subject is keyed on the peer only.
+    assert abuse.budget_key(None, "10.0.0.1") == abuse.client_host_key("10.0.0.1")
+
+
+def test_verified_subject_budget_survives_header_rotation(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rotating X-User-ID cannot reset a budget keyed on verified claims."""
+
+    class _Verifier:
+        def verify(self, token: str) -> identity.IdentityContext:
+            return identity.identity_from_claims({"sub": "verified-user"})
+
+    monkeypatch.setattr(config.settings, "auth_enabled", True)
+    monkeypatch.setattr(identity, "_verifier", _Verifier())
+    monkeypatch.setattr(main, "rate_limiter", abuse.RateLimiter(2, 2, clock=_FakeClock()))
+    # A generous IP budget keeps this test about the subject key only.
+    monkeypatch.setattr(main, "ip_rate_limiter", abuse.RateLimiter(1000, 1000, clock=_FakeClock()))
+
+    path = f"{config.settings.api_prefix}/ask"
+    statuses = [
+        client.post(
+            path,
+            json={"question": "q"},
+            headers={"Authorization": "Bearer good-token", "X-User-ID": f"spoof-{index}"},
+        ).status_code
+        for index in range(3)
+    ]
+
+    # /ask is unavailable in tests (503), but all three requests count against
+    # the same verified subject regardless of the rotating header.
+    assert statuses[:2] == [503, 503]
+    assert statuses[2] == 429
+    assert client.get(f"{config.settings.api_prefix}/health/live").status_code == 200
+
+
+def test_forged_auth_requests_consume_coarse_ip_budget(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The pre-guard limiter bounds requests without a verified subject."""
+    monkeypatch.setattr(config.settings, "auth_enabled", True)
+    monkeypatch.setattr(main, "ip_rate_limiter", abuse.RateLimiter(1, 1, clock=_FakeClock()))
+    monkeypatch.setattr(main, "rate_limiter", abuse.RateLimiter(1000, 1000, clock=_FakeClock()))
+
+    path = f"{config.settings.api_prefix}/ask"
+    first = client.post(path, json={"question": "q"}, headers={"X-User-ID": "forged-1"})
+    second = client.post(path, json={"question": "q"}, headers={"X-User-ID": "forged-2"})
+
+    assert first.status_code == 503  # rejected by the route, not by the guard
+    assert second.status_code == 429
+    assert second.json()["code"] == "rate_limited"
+
+
+# ---------------------------------------------------------------------------
 # Model token quota
 # ---------------------------------------------------------------------------
 
@@ -190,9 +257,44 @@ def test_token_quota_zero_limit_disables_accounting() -> None:
     assert abuse.quota_error("req-1")["code"] == "quota_exceeded"
 
 
+def test_token_quota_uses_verified_subject_not_header(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two spoofed headers share one daily quota when a subject is verified."""
+    monkeypatch.setattr(abuse, "token_quota", abuse.TokenQuota(daily_token_limit=100))
+    monkeypatch.setattr(config.settings, "auth_enabled", True)
+
+    token = main.verified_subject_var.set("verified-user")
+    try:
+        first = main.token_quota_decision("x" * 40, caller="spoof-a")
+        second = main.token_quota_decision("x" * 40, caller="spoof-b")
+    finally:
+        main.verified_subject_var.reset(token)
+
+    assert first.allowed and second.allowed
+    assert second.used == first.used + first.estimated_tokens
+
+
 # ---------------------------------------------------------------------------
 # Audit events
 # ---------------------------------------------------------------------------
+
+
+def test_http_audit_actions_are_allowlisted() -> None:
+    """F18 actions are accepted; arbitrary names still fail closed."""
+    for action in (
+        "ask",
+        "export",
+        "conversation_create",
+        "conversation_update",
+        "conversation_delete",
+        "session_delete",
+        "session_cleanup",
+        "access_denied",
+    ):
+        assert action in abuse.AUDIT_ACTIONS
+    with pytest.raises(ValueError):
+        abuse.audit_action("drop_database")
 
 
 def test_audit_line_has_expected_shape_without_sensitive_fields(

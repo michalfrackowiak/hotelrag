@@ -1,9 +1,12 @@
-"""Contract checks for the Phase 4 capacity-planning docs.
+"""Documentation-only contract checks for the Phase 4 capacity-planning docs.
 
-Standard library only: these tests read the Markdown files from disk and check
-that the agreed/missing inputs, scenarios, safety warnings and correlation hooks
-are documented, and that no document presents a proposal as a measured result.
-No service is started, no load test is executed, and no pytest marker is used.
+These tests read Markdown from disk to check that agreed/missing inputs,
+scenarios, safety warnings and correlation hooks are *documented*, and that no
+document presents a proposal as a measured result. They are NOT evidence: no
+service is started, no load test or fault injection is executed, and none of
+these checks may be used to satisfy a load-test exit criterion. Executed
+evidence must be recorded from a real run (e.g. under ``evidence/``) and gated
+separately; all PROPOSED numbers remain unapproved under D4.
 """
 
 import re
@@ -87,7 +90,8 @@ def test_load_test_scenarios_cover_all_existing_endpoints() -> None:
     )
 
 
-def test_load_test_scenarios_record_the_required_signals() -> None:
+def test_load_test_scenario_doc_lists_required_signals() -> None:
+    """Documentation check only - not executed load-test evidence."""
     _assert_contains(
         "load-test scenarios",
         (
@@ -118,7 +122,8 @@ def test_load_test_scenarios_have_safety_warnings() -> None:
     )
 
 
-def test_failure_injection_covers_dependency_and_worker_faults() -> None:
+def test_failure_injection_doc_lists_dependency_and_worker_faults() -> None:
+    """Documentation check only - not executed fault-injection evidence."""
     _assert_contains(
         "failure injection",
         (
@@ -138,7 +143,8 @@ def test_failure_injection_covers_dependency_and_worker_faults() -> None:
     )
 
 
-def test_failure_injection_ties_faults_to_health_and_correlation() -> None:
+def test_failure_injection_doc_ties_faults_to_health_and_correlation() -> None:
+    """Documentation check only - not executed fault-injection evidence."""
     _assert_contains(
         "failure injection",
         (
@@ -153,8 +159,11 @@ def test_failure_injection_ties_faults_to_health_and_correlation() -> None:
     )
 
 
-def test_docs_do_not_claim_measured_results() -> None:
-    """Every doc must disclaim results and avoid result-claim phrasing."""
+def test_capacity_docs_disclaim_measured_results() -> None:
+    """Doc-hygiene check only: no unrecorded measurement may be claimed here.
+
+    The absence of a false claim is not evidence that a drill happened.
+    """
     no_baseline_phrases = ("not measured", "no measured", "no load test", "no fault was injected")
     claim_patterns = (
         re.compile(

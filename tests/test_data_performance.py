@@ -11,8 +11,10 @@ import sys
 import types
 from pathlib import Path
 
+import models
 import pandas as pd
 import pytest
+import sqlalchemy as sa
 
 import metrics
 import repository
@@ -20,6 +22,7 @@ import schemas
 
 _ROOT = Path(__file__).resolve().parent.parent
 _MIGRATION_PATH = _ROOT / "migrations" / "versions" / "0002_performance_indexes.py"
+_MIGRATION_0004_PATH = _ROOT / "migrations" / "versions" / "0004_tenant_scope.py"
 _MODELS_PATH = _ROOT / "backend" / "models.py"
 
 # Stable names pinned by both the migration and the model; a rename must be a
@@ -226,6 +229,8 @@ class _RecordingOp:
     def __init__(self) -> None:
         self.created: list[tuple[str, str, tuple[str, ...]]] = []
         self.dropped: list[tuple[str, str]] = []
+        self.added: list[tuple[str, str]] = []
+        self.removed: list[str] = []
 
     def create_index(
         self, name: str, table_name: str, columns: list[str], unique: bool = False
@@ -235,14 +240,20 @@ class _RecordingOp:
     def drop_index(self, name: str, table_name: str | None = None) -> None:
         self.dropped.append((name, table_name or ""))
 
+    def add_column(self, table_name: str, column: sa.Column) -> None:
+        self.added.append((table_name, column.name))
 
-def _load_migration(monkeypatch: pytest.MonkeyPatch):
-    """Import migration 0002 with a stub alembic module, never a real DB."""
+    def drop_column(self, table_name: str, name: str) -> None:
+        self.removed.append(name)
+
+
+def _load_migration(monkeypatch: pytest.MonkeyPatch, path: Path = _MIGRATION_PATH):
+    """Import a migration with a stub alembic module, never a real DB."""
     fake_alembic = types.ModuleType("alembic")
     fake_alembic.op = _RecordingOp()
     monkeypatch.setitem(sys.modules, "alembic", fake_alembic)
 
-    spec = importlib.util.spec_from_file_location("migration_0002", _MIGRATION_PATH)
+    spec = importlib.util.spec_from_file_location("migration", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -285,3 +296,71 @@ def test_models_declare_the_migration_index_names() -> None:
     }
     assert set(_NEW_INDEXES) <= declared
     assert len(_NEW_INDEXES) == len(set(_NEW_INDEXES))
+
+
+def test_bounded_booking_read_always_applies_a_validated_page(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F8: row-level reads get LIMIT/OFFSET; aggregate reads keep their shape."""
+    statement = repository.build_booking_select(_ALL_FILTERS, limit=7, offset=3)
+    literal = str(statement.compile(compile_kwargs={"literal_binds": True})).upper()
+    assert "LIMIT 7" in literal
+    assert "OFFSET 3" in literal
+    assert "ORDER BY" in literal
+    assert list(statement.selected_columns.keys()) == list(repository.ANALYTICAL_COLUMNS)
+    assert _bind_present(str(statement), "p_hotel")
+
+    # Existing aggregate/index source reads remain unbounded by default.
+    aggregate_literal = str(
+        repository.build_booking_select().compile(compile_kwargs={"literal_binds": True})
+    ).upper()
+    assert "LIMIT" not in aggregate_literal
+
+    captured: dict[str, object] = {}
+
+    def fake_read_sql(built, con):
+        """Capture the statement produced by the bounded public helper."""
+        captured["statement"] = built
+        return pd.DataFrame({"hotel": ["City Hotel"]})
+
+    monkeypatch.setattr(repository.pd, "read_sql", fake_read_sql)
+    result = repository.fetch_filtered_bookings_page(limit=10, offset=5)
+    assert len(result) == 1
+
+    page_literal = str(
+        captured["statement"].compile(  # type: ignore[union-attr]
+            compile_kwargs={"literal_binds": True}
+        )
+    ).upper()
+    assert "LIMIT 10" in page_literal
+    assert "OFFSET 5" in page_literal
+    with pytest.raises(ValueError):
+        repository.fetch_filtered_bookings_page(limit=0)
+
+
+def test_model_matches_migration_0004_tenant_scope_schema(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F22: Base.metadata declares the provisional 0004 columns and index."""
+    migration, op = _load_migration(monkeypatch, _MIGRATION_0004_PATH)
+    assert migration.revision == "0004"
+    assert migration.down_revision == "0003"
+
+    table = models.HotelBooking.__table__
+    for name, server_default in migration.SCOPE_COLUMNS:
+        column = table.c[name]
+        assert isinstance(column.type, sa.String)
+        assert column.nullable is True
+        assert column.server_default is not None
+        assert column.server_default.arg == server_default
+
+    index = next(item for item in table.indexes if item.name == migration.INDEX_NAME)
+    assert [column.name for column in index.columns] == list(migration.INDEX_COLUMNS)
+    assert index.unique is False
+
+    migration.upgrade()
+    assert op.added == [("hotel_bookings", name) for name, _ in migration.SCOPE_COLUMNS]
+    assert op.created == [(migration.INDEX_NAME, "hotel_bookings", tuple(migration.INDEX_COLUMNS))]
+    migration.downgrade()
+    assert op.dropped == [(migration.INDEX_NAME, "hotel_bookings")]
+    assert op.removed == [name for name, _ in reversed(migration.SCOPE_COLUMNS)]

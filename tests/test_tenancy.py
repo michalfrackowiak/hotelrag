@@ -321,9 +321,10 @@ def test_tenant_scope_report_matches_current_code_facts() -> None:
     assert set(report) == set(_LAYER_FILES)
     for layer, entry in report.items():
         assert entry["status"] == _derived_status(layer), layer
-    # No layer may be claimed as enforced while ADR-0003 is unsigned.
+    # No layer may be claimed as enforced under the single-tenant v1 decision (D3).
     assert all(entry["status"] != tenancy.SCOPE_ENFORCED for entry in report.values())
-    assert report[tenancy.LAYER_DATABASE]["status"] == tenancy.SCOPE_NONE
+    # Schema-prep columns exist in the model, but no query is scoped (PARTIAL).
+    assert report[tenancy.LAYER_DATABASE]["status"] == tenancy.SCOPE_PARTIAL
     assert report[tenancy.LAYER_CACHE]["status"] == tenancy.SCOPE_PARTIAL
     assert report[tenancy.LAYER_FAISS_DOCUMENTS]["status"] == tenancy.SCOPE_NONE
     assert report[tenancy.LAYER_CONVERSATIONS]["status"] == tenancy.SCOPE_PARTIAL

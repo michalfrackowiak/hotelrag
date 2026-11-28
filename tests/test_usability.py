@@ -1,9 +1,10 @@
-"""Hermetic usability checks: i18n behaviour and static accessibility guards.
+"""Hermetic usability checks: i18n behaviour and STATIC accessibility guards.
 
-Only the standard library and pytest's built-in fixtures are used. Streamlit is
-never imported: ``i18n.py`` is loaded directly from source with ``importlib``
-(it is standard-library only), and ``frontend/main.py`` is inspected with
-``ast``. No custom markers are defined or used.
+These frontend checks are source/AST inspections, explicitly named
+``test_static_*``: they are guardrails, not proof of runtime accessibility.
+Real rendered-UI interaction checks live in ``tests/test_frontend_ui.py`` and
+drive the Streamlit AppTest runtime. Only the standard library and pytest's
+built-in fixtures are used here; no custom markers are defined.
 """
 
 import ast
@@ -129,7 +130,7 @@ def test_formatting_and_safe_placeholder_fallback(i18n) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_every_translated_frontend_key_is_catalogued(i18n, main_tree) -> None:
+def test_static_every_translated_frontend_key_is_catalogued(i18n, main_tree) -> None:
     used = {
         node.args[0].value
         for node in ast.walk(main_tree)
@@ -145,7 +146,7 @@ def test_every_translated_frontend_key_is_catalogued(i18n, main_tree) -> None:
     assert not used - set(i18n._EN), f"uncatalogued keys: {sorted(used - set(i18n._EN))}"
 
 
-def test_title_uses_the_translated_heading(main_tree) -> None:
+def test_static_title_uses_the_translated_heading(main_tree) -> None:
     titles = [node for node in _streamlit_calls(main_tree) if node.func.attr == "title"]
 
     assert titles
@@ -157,7 +158,7 @@ def test_title_uses_the_translated_heading(main_tree) -> None:
         assert label.args[0].value == "app.title"
 
 
-def test_every_interactive_widget_has_help_text(main_tree) -> None:
+def test_static_every_interactive_widget_has_help_text(main_tree) -> None:
     missing = [
         (node.func.attr, node.lineno)
         for node in _streamlit_calls(main_tree)
@@ -168,7 +169,7 @@ def test_every_interactive_widget_has_help_text(main_tree) -> None:
     assert not missing, f"widgets without help text: {missing}"
 
 
-def test_widget_keys_are_unique(main_tree) -> None:
+def test_static_widget_keys_are_unique(main_tree) -> None:
     literal_keys = [
         keyword.value.value
         for node in _streamlit_calls(main_tree)
@@ -195,7 +196,7 @@ def test_widget_keys_are_unique(main_tree) -> None:
     assert len(values) == len(set(values))
 
 
-def test_heading_caption_expander_and_keyboard_structure(main_tree, i18n) -> None:
+def test_static_heading_caption_expander_and_keyboard_structure(main_tree, i18n) -> None:
     names = {node.func.attr for node in _streamlit_calls(main_tree)}
 
     assert {"subheader", "caption", "expander", "chat_input"} <= names
@@ -204,7 +205,7 @@ def test_heading_caption_expander_and_keyboard_structure(main_tree, i18n) -> Non
     assert "app.keyboard_hint" in _MAIN_PATH.read_text(encoding="utf-8")
 
 
-def test_empty_and_loading_states_are_catalogued(i18n, main_tree) -> None:
+def test_static_empty_and_loading_states_are_catalogued(i18n, main_tree) -> None:
     names = {node.func.attr for node in _streamlit_calls(main_tree)}
     assert {"info", "warning", "error", "success", "spinner"} <= names
 
@@ -223,7 +224,7 @@ def test_empty_and_loading_states_are_catalogued(i18n, main_tree) -> None:
         assert key in i18n._EN and i18n.t(key), f"missing state message: {key}"
 
 
-def test_status_is_not_conveyed_by_colour_alone(main_tree, i18n) -> None:
+def test_static_status_is_not_conveyed_by_colour_alone(main_tree, i18n) -> None:
     icons = [
         node.value
         for node in main_tree.body
@@ -241,7 +242,7 @@ def test_status_is_not_conveyed_by_colour_alone(main_tree, i18n) -> None:
     assert i18n.t("status.refused") and i18n.t("status.clarification")
 
 
-def test_ui_source_never_raises_raw_exceptions(main_tree) -> None:
+def test_static_ui_source_never_raises_raw_exceptions(main_tree) -> None:
     assert not [node for node in ast.walk(main_tree) if isinstance(node, ast.Raise)]
     assert not [
         node

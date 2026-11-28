@@ -2,9 +2,12 @@
 
 The schema declared here is the single source of truth for the Alembic
 migrations in ``migrations/versions/`` (0001 creates the table, 0002 adds
-performance indexes and 0003 adds the optional global-filter columns). Column
-names and types match ``Datasets/hotel_bookings_cleaned.csv`` and the
-analytics/RAG queries that read the ``hotel_bookings`` table.
+performance indexes, 0003 adds the optional global-filter columns and 0004 adds
+provisional tenant columns). Column names and types match
+``Datasets/hotel_bookings_cleaned.csv`` and the analytics/RAG queries that read
+the ``hotel_bookings`` table. Migration 0004 is schema preparation only (D3):
+the scope columns below stay nullable with a compatibility default and are not
+used as query predicates or authorization decisions.
 """
 
 from decimal import Decimal
@@ -45,6 +48,9 @@ class HotelBooking(Base):
         ),
         Index("ix_hotel_bookings_country_year", "country", "arrival_date_year"),
         Index("ix_hotel_bookings_canceled_year", "is_canceled", "arrival_date_year"),
+        # Provisional schema prep from migration 0004 (D3). Present so
+        # Base.metadata matches the live schema; NOT used for scoping yet.
+        Index("ix_hotel_bookings_tenant_property", "tenant_id", "property_id"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -66,3 +72,8 @@ class HotelBooking(Base):
     dataset_version: Mapped[str | None] = mapped_column(
         String, nullable=True, default="dev", server_default="dev"
     )
+    # Migration 0004 tenant-scope schema prep. Nullable with a compatibility
+    # server default so pre-0004 rows stay valid; tenant isolation stays a
+    # deferred decision (D3), so no repository code filters on these columns.
+    tenant_id: Mapped[str | None] = mapped_column(String, nullable=True, server_default="default")
+    property_id: Mapped[str | None] = mapped_column(String, nullable=True, server_default="default")

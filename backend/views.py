@@ -1,21 +1,20 @@
-"""Thread-safe, in-memory saved views with provisional ownership checks.
+"""Thread-safe, in-memory saved views with deny-by-default ownership checks.
 
 A saved view captures the name, analytics filters and selected chart of a
-dashboard configuration. Views are owned by an identity key taken from the
-optional ``X-User-ID`` request header, defaulting to ``"anonymous"``.
+dashboard configuration. The owner key comes from ``sessions.current_owner``:
+the verified identity subject when ``AUTH_ENABLED=true``, otherwise the
+provisional ``X-User-ID`` header (default ``"anonymous"``). A spoofed header is
+therefore ignored for ownership decisions whenever verified identity is on.
 
-PROVISIONAL IDENTITY — NOT AUTHENTICATION: the header is client-supplied and
-can be spoofed. It exists only to make Phase 3 saved-view workflows usable
-while ADR-0002's matrix is approved but enforcement is opt-in/off until verified
-identity (D1). When verified identity lands, replace :func:`owner_from_header`
-with validated claims and
-keep the deny-by-default ownership checks in :class:`ViewStore` unchanged.
+Object-level decisions use ``authorization.enforce`` in ownership-only mode:
+the stored owner, or a verified administrator, may read/mutate. No unverified
+role header can elevate a caller. Permission gating remains opt-in (D2) and
+this module never enables ``AUTH_ENABLED`` or ``AUTHORIZATION_ENFORCED``.
 
 Reads are limited to the owner's own views plus shared views; every mutation
-(rename/update, duplicate, share toggle, delete) requires ownership or an
-explicitly shared source. Unknown or unreadable views return ``404`` and
-mutations by another owner return ``403`` so existence is never inferred from
-a successful write.
+(rename/update, duplicate, share toggle, delete) requires ownership. Unknown or
+unreadable views return ``404`` and mutations by another owner return ``403``
+so existence is never inferred from a successful write.
 """
 
 import threading
@@ -27,8 +26,11 @@ from typing import Any, cast
 from uuid import uuid4
 
 import abuse
+import authorization as authz
+import identity
 from fastapi import APIRouter, Body, Header, HTTPException
 
+from config import settings
 from schemas import (
     DeleteViewResponse,
     ErrorResponse,
@@ -38,11 +40,15 @@ from schemas import (
     SavedViewUpdate,
     ShareResponse,
 )
+from sessions import current_owner
 
 router = APIRouter()
 
 DEFAULT_OWNER = "anonymous"
 MAX_NAME_LENGTH = 100
+# Unverified callers are pinned to viewer for object decisions; X-User-Role is
+# never trusted here. Verified roles are supplied by _caller_roles().
+DEFAULT_ROLES: tuple[authz.Role | str, ...] = (authz.Role.VIEWER,)
 
 _NOT_FOUND_DETAIL = "View not found"
 _FORBIDDEN_DETAIL = "Only the owner can modify this view"
@@ -109,23 +115,42 @@ class ViewStore:
         self._lock = threading.RLock()
 
     @staticmethod
-    def _visible(view: SavedView, user: str) -> bool:
-        """True when the caller owns the view or it has been shared."""
-        return view.owner == user or view.shared
+    def _owns(view: SavedView, user: str, roles: tuple[authz.Role | str, ...]) -> bool:
+        """Apply the approved owner-or-administrator rule to one stored view."""
+        return any(
+            authz.enforce(role, None, resource_owner=view.owner, caller_id=user) for role in roles
+        )
 
-    def _require_visible(self, view_id: str, user: str) -> SavedView:
+    @classmethod
+    def _visible(
+        cls, view: SavedView, user: str, roles: tuple[authz.Role | str, ...] = DEFAULT_ROLES
+    ) -> bool:
+        """True when the caller owns the view, it is shared, or they are an admin."""
+        return view.shared or cls._owns(view, user, roles)
+
+    def _require_visible(
+        self,
+        view_id: str,
+        user: str,
+        roles: tuple[authz.Role | str, ...] = DEFAULT_ROLES,
+    ) -> SavedView:
         """Return a view the caller may read; hide unknown/private views as 404."""
         view = self._views.get((view_id or "").strip())
-        if view is None or not self._visible(view, user):
+        if view is None or not self._visible(view, user, roles):
             raise ViewNotFoundError
         return view
 
-    def _require_owner(self, view_id: str, user: str) -> SavedView:
+    def _require_owner(
+        self,
+        view_id: str,
+        user: str,
+        roles: tuple[authz.Role | str, ...] = DEFAULT_ROLES,
+    ) -> SavedView:
         """Return a view the caller owns; deny other owners with 403."""
         view = self._views.get((view_id or "").strip())
         if view is None:
             raise ViewNotFoundError
-        if view.owner != user:
+        if not self._owns(view, user, roles):
             raise ViewForbiddenError
         return view
 
@@ -151,18 +176,27 @@ class ViewStore:
             self._views[view.id] = view
             return view.snapshot()
 
-    def list_for(self, user: str | None) -> list[dict[str, object]]:
+    def list_for(
+        self,
+        user: str | None,
+        roles: tuple[authz.Role | str, ...] = DEFAULT_ROLES,
+    ) -> list[dict[str, object]]:
         """Return snapshots of the caller's own views plus all shared views."""
         owner = owner_from_header(user)
         with self._lock:
-            visible = [view for view in self._views.values() if self._visible(view, owner)]
+            visible = [view for view in self._views.values() if self._visible(view, owner, roles)]
             visible.sort(key=lambda view: (view.updated_at, view.id), reverse=True)
             return [view.snapshot() for view in visible]
 
-    def get(self, view_id: str, user: str | None) -> dict[str, object]:
+    def get(
+        self,
+        view_id: str,
+        user: str | None,
+        roles: tuple[authz.Role | str, ...] = DEFAULT_ROLES,
+    ) -> dict[str, object]:
         """Return one own-or-shared view, or raise ``ViewNotFoundError``."""
         with self._lock:
-            return self._require_visible(view_id, owner_from_header(user)).snapshot()
+            return self._require_visible(view_id, owner_from_header(user), roles).snapshot()
 
     def update(
         self,
@@ -172,6 +206,7 @@ class ViewStore:
         filters: dict[str, object] | None = None,
         selected_chart: str | None = None,
         fields_set: set[str] | None = None,
+        roles: tuple[authz.Role | str, ...] = DEFAULT_ROLES,
     ) -> dict[str, object]:
         """Apply requested fields; an explicit null clears where allowed.
 
@@ -181,7 +216,7 @@ class ViewStore:
         Callers that omit ``fields_set`` keep the "non-None means set" behaviour.
         """
         with self._lock:
-            view = self._require_owner(view_id, owner_from_header(user))
+            view = self._require_owner(view_id, owner_from_header(user), roles)
             if fields_set is None:
                 fields_set = {
                     field
@@ -211,10 +246,11 @@ class ViewStore:
         view_id: str,
         user: str | None,
         name: str | None = None,
+        roles: tuple[authz.Role | str, ...] = DEFAULT_ROLES,
     ) -> dict[str, object]:
         """Copy an own-or-shared view under a new id owned by the caller."""
         with self._lock:
-            source = self._require_visible(view_id, owner_from_header(user))
+            source = self._require_visible(view_id, owner_from_header(user), roles)
             requested = (name or "").strip()
             copy_name = (requested or f"Copy of {source.name}")[:MAX_NAME_LENGTH]
             now = _utcnow()
@@ -232,17 +268,28 @@ class ViewStore:
             self._views[duplicate.id] = duplicate
             return duplicate.snapshot()
 
-    def delete(self, view_id: str, user: str | None) -> bool:
+    def delete(
+        self,
+        view_id: str,
+        user: str | None,
+        roles: tuple[authz.Role | str, ...] = DEFAULT_ROLES,
+    ) -> bool:
         """Delete an owned view; other owners cannot remove it."""
         with self._lock:
-            view = self._require_owner(view_id, owner_from_header(user))
+            view = self._require_owner(view_id, owner_from_header(user), roles)
             del self._views[view.id]
             return True
 
-    def set_shared(self, view_id: str, user: str | None, shared: bool) -> dict[str, object]:
+    def set_shared(
+        self,
+        view_id: str,
+        user: str | None,
+        shared: bool,
+        roles: tuple[authz.Role | str, ...] = DEFAULT_ROLES,
+    ) -> dict[str, object]:
         """Toggle sharing on an owned view."""
         with self._lock:
-            view = self._require_owner(view_id, owner_from_header(user))
+            view = self._require_owner(view_id, owner_from_header(user), roles)
             view.shared = bool(shared)
             view.updated_at = _utcnow()
             return view.snapshot()
@@ -267,9 +314,18 @@ def _view_errors():
         raise HTTPException(status_code=403, detail=_FORBIDDEN_DETAIL) from None
 
 
-def _owner(user_id: str | None) -> str:
-    """Read the provisional owner key from a request header."""
-    return owner_from_header(user_id)
+async def _caller_roles(authorization: str | None) -> tuple[authz.Role | str, ...]:
+    """Return roles for object decisions; unverified headers never elevate.
+
+    With auth off every caller is pinned to viewer, so ``X-User-Role`` cannot
+    grant an administrator override over another user's view. With auth on the
+    roles come only from the verified identity context.
+    """
+    if not settings.auth_enabled:
+        return DEFAULT_ROLES
+    context = await identity.current_identity(authorization)
+    roles = tuple(role for role in getattr(context, "roles", ()) if isinstance(role, str))
+    return roles or DEFAULT_ROLES
 
 
 @router.post(
@@ -280,16 +336,18 @@ def _owner(user_id: str | None) -> str:
 async def create_view(
     request: SavedViewCreate,
     user_id: str | None = Header(default=None, alias="X-User-ID", max_length=128),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, object]:
-    """Save a new private view for the (provisionally identified) caller."""
+    """Save a new private view for the resolved caller."""
+    owner = await current_owner(user_id, authorization)
     with _view_errors():
         snapshot = view_store.create(
             request.name,
-            _owner(user_id),
+            owner,
             request.filters.model_dump(),
             request.selected_chart,
         )
-    abuse.audit_action("create", target_id=cast(str, snapshot["id"]), caller=_owner(user_id))
+    abuse.audit_action("create", target_id=cast(str, snapshot["id"]), caller=owner)
     return snapshot
 
 
@@ -300,10 +358,13 @@ async def create_view(
 )
 async def list_views(
     user_id: str | None = Header(default=None, alias="X-User-ID", max_length=128),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, object]:
     """List the caller's views plus every view shared with them."""
+    owner = await current_owner(user_id, authorization)
+    roles = await _caller_roles(authorization)
     with _view_errors():
-        return {"views": view_store.list_for(_owner(user_id))}
+        return {"views": view_store.list_for(owner, roles)}
 
 
 @router.get(
@@ -314,10 +375,13 @@ async def list_views(
 async def get_view(
     view_id: str,
     user_id: str | None = Header(default=None, alias="X-User-ID", max_length=128),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, object]:
     """Return one own-or-shared view; private views look like 404 to others."""
+    owner = await current_owner(user_id, authorization)
+    roles = await _caller_roles(authorization)
     with _view_errors():
-        return view_store.get(view_id, _owner(user_id))
+        return view_store.get(view_id, owner, roles)
 
 
 @router.put(
@@ -329,18 +393,22 @@ async def update_view(
     view_id: str,
     request: SavedViewUpdate,
     user_id: str | None = Header(default=None, alias="X-User-ID", max_length=128),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, object]:
     """Rename or reconfigure a view; ownership is required."""
+    owner = await current_owner(user_id, authorization)
+    roles = await _caller_roles(authorization)
     with _view_errors():
         snapshot = view_store.update(
             view_id,
-            _owner(user_id),
+            owner,
             request.name,
             request.filters.model_dump() if request.filters is not None else None,
             request.selected_chart,
             fields_set=set(request.model_fields_set),
+            roles=roles,
         )
-    abuse.audit_action("update", target_id=cast(str, snapshot["id"]), caller=_owner(user_id))
+    abuse.audit_action("update", target_id=cast(str, snapshot["id"]), caller=owner)
     return snapshot
 
 
@@ -353,12 +421,15 @@ async def duplicate_view(
     view_id: str,
     name: str | None = Body(default=None, max_length=MAX_NAME_LENGTH, embed=True),
     user_id: str | None = Header(default=None, alias="X-User-ID", max_length=128),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, object]:
     """Copy an own-or-shared view; the copy is new, private and caller-owned."""
+    owner = await current_owner(user_id, authorization)
+    roles = await _caller_roles(authorization)
     with _view_errors():
-        snapshot = view_store.duplicate(view_id, _owner(user_id), name)
+        snapshot = view_store.duplicate(view_id, owner, name, roles)
     # A duplicate creates a new view; "create" is the allowlisted audit action.
-    abuse.audit_action("create", target_id=cast(str, snapshot["id"]), caller=_owner(user_id))
+    abuse.audit_action("create", target_id=cast(str, snapshot["id"]), caller=owner)
     return snapshot
 
 
@@ -371,11 +442,14 @@ async def set_view_shared(
     view_id: str,
     shared: bool = Body(..., embed=True),
     user_id: str | None = Header(default=None, alias="X-User-ID", max_length=128),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, object]:
     """Change an owned view's sharing flag."""
+    owner = await current_owner(user_id, authorization)
+    roles = await _caller_roles(authorization)
     with _view_errors():
-        snapshot = view_store.set_shared(view_id, _owner(user_id), shared)
-    abuse.audit_action("share", target_id=cast(str, snapshot["id"]), caller=_owner(user_id))
+        snapshot = view_store.set_shared(view_id, owner, shared, roles)
+    abuse.audit_action("share", target_id=cast(str, snapshot["id"]), caller=owner)
     return {"id": snapshot["id"], "shared": snapshot["shared"]}
 
 
@@ -387,9 +461,12 @@ async def set_view_shared(
 async def delete_view(
     view_id: str,
     user_id: str | None = Header(default=None, alias="X-User-ID", max_length=128),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, object]:
     """Delete a view; ownership is required."""
+    owner = await current_owner(user_id, authorization)
+    roles = await _caller_roles(authorization)
     with _view_errors():
-        deleted = view_store.delete(view_id, _owner(user_id))
-    abuse.audit_action("delete", target_id=view_id, caller=_owner(user_id))
+        deleted = view_store.delete(view_id, owner, roles)
+    abuse.audit_action("delete", target_id=view_id, caller=owner)
     return {"deleted": deleted}

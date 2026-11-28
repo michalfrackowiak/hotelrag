@@ -64,19 +64,19 @@ until a new/superseding ADR and governance evidence exist.
 | `OLLAMA_BASE_URL`, `OLLAMA_EMBEDDING_MODEL`, `OLLAMA_LLM_MODEL` | `http://localhost:11434`, `nomic-embed-text:latest`, `phi4:latest` | existing string settings, unchanged |
 | `OLLAMA_EMBEDDING_DIMENSIONS` | unset | positive int or unset; validated but no runtime effect (metadata only) |
 | `OLLAMA_TEMPERATURE` | `0.0` | finite, `0..2` |
-| `OLLAMA_REQUEST_TIMEOUT_SECONDS` | `120.0` | finite, `> 0`, at most `3600`; validated but no runtime effect (metadata only, no constructor field in 0.2.3) |
-| `OLLAMA_MAX_RETRIES` | `2` | integer `0..5`; validated but no runtime effect (metadata only) |
+| `OLLAMA_REQUEST_TIMEOUT_SECONDS` | `120.0` | finite, `> 0`, at most `3600`; forwarded via `client_kwargs["timeout"]` |
+| `OLLAMA_MAX_RETRIES` | `2` | integer `0..5`; bounded retries for transient `/ask` generation failures |
 | `OLLAMA_MAX_TOKENS` | unset | positive int or unset |
-| `OLLAMA_KEEP_ALIVE` | unset | non-blank string or unset/blank; generation only (embeddings forbid it in 0.2.x) |
+| `OLLAMA_KEEP_ALIVE` | unset | non-blank string or unset/blank; generation only (embedding clients do not accept it) |
 | `RAG_RETRIEVAL_K` | `4` | integer `1..20` |
 
 `backend/rag.py` centralizes client construction in `_build_embeddings()` and
 `_build_llm()`. Each passes only an allowlist of kwargs known to be valid for
-the pinned `langchain_ollama==0.2.3` API; settings without a supported
-constructor field (`OLLAMA_EMBEDDING_DIMENSIONS`,
-`OLLAMA_REQUEST_TIMEOUT_SECONDS`, `OLLAMA_MAX_RETRIES`, and `keep_alive` for
-embeddings) are intentionally not forwarded, avoiding a validation error. Those
-three settings are validated but currently have no runtime effect. Retrieval reads
+the pinned `langchain_ollama==1.2.0` API. `OLLAMA_REQUEST_TIMEOUT_SECONDS` is
+forwarded through `client_kwargs["timeout"]` and `OLLAMA_MAX_RETRIES` bounds
+transient generation failures at the `/ask` boundary. Embedding dimensions and
+`keep_alive` for embeddings remain traceability-only (the SDK derives dimensions
+or forbids that field). Retrieval reads
 `settings.rag_retrieval_k` instead of a hardcoded constant. Response schemas,
 citations, provenance, the deterministic safety gate, sessions, atomic index
 replacement and failure propagation are unchanged. Dispatch remains Ollama-only;

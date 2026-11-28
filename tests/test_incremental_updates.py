@@ -9,6 +9,8 @@ atomic swap, readiness check and failure paths are exercised too.
 import json
 import threading
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pandas as pd
 import pytest
@@ -223,6 +225,95 @@ def test_debouncer_flush_pending_drains_a_partial_batch() -> None:
     assert debouncer.flush_due(now=0.1) is None
     assert debouncer.flush_pending() == ["late"]
     assert debouncer.flush_pending() is None
+
+
+def test_listener_survives_a_transient_poll_failure_and_reconnects(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F10: one failing poll must not kill the listener thread permanently."""
+    data_gen._notification_stop_event.clear()
+    monkeypatch.setattr(
+        data_gen, "notification_listener_state", data_gen.NotificationListenerState()
+    )
+    monkeypatch.setattr(settings, "rag_rebuild_debounce_seconds", 0.0)
+
+    connections: list[Any] = []
+
+    class _FakeListenerConnection:
+        def __init__(self, index: int) -> None:
+            self.index = index
+            self.notifies: list[object] = []
+            self.polls = 0
+            self.closed = False
+
+        def poll(self) -> None:
+            self.polls += 1
+            if self.index == 0:
+                raise ConnectionError("simulated transient poll failure")
+            if self.index == 1 and self.polls == 1:
+                self.notifies.append(SimpleNamespace(payload='{"hotel": "City Hotel"}'))
+
+        def close(self) -> None:
+            self.closed = True
+
+    cursor = SimpleNamespace(
+        execute=lambda _statement: None,
+        close=lambda: None,
+    )
+
+    def fake_connect(listener_id: str):
+        connection = _FakeListenerConnection(len(connections))
+        connections.append(connection)
+        return connection, cursor
+
+    backoffs: list[float] = []
+    select_calls = 0
+
+    def fake_select(read, write, errors, timeout):
+        nonlocal select_calls
+        select_calls += 1
+        if select_calls >= 3:
+            data_gen._notification_stop_event.set()
+        return ([connections[-1]], [], [])
+
+    applied: list[list[str]] = []
+
+    monkeypatch.setattr(data_gen, "_connect_notification_listener", fake_connect)
+    monkeypatch.setattr(data_gen, "_listener_select", fake_select)
+    monkeypatch.setattr(
+        data_gen,
+        "_listener_sleep",
+        lambda seconds: backoffs.append(seconds) or True,
+    )
+    monkeypatch.setattr(data_gen, "apply_notification_batch", applied.append)
+
+    data_gen.listen_to_notifications()
+
+    assert len(connections) == 2  # failed connection replaced by a fresh one
+    assert connections[0].closed is True
+    # One recovery poll delivers the notification; one final poll runs after
+    # the stop event was observed by the next select.
+    assert connections[1].polls == 2
+    assert backoffs == [data_gen._LISTENER_BACKOFF_BASE_SECONDS]
+    assert all(0 < value <= data_gen._LISTENER_BACKOFF_MAX_SECONDS for value in backoffs)
+    assert applied == [['{"hotel": "City Hotel"}']]
+
+    state = data_gen.get_notification_listener_state()
+    assert state["status"] == "stopped"
+    assert state["connected"] is False
+    assert state["total_failures"] == 1
+    assert state["reconnects"] == 1
+    assert state["notifications"] == 1
+    assert "simulated transient poll failure" in str(state["last_error"])
+    data_gen._notification_stop_event.clear()
+
+
+def test_listener_backoff_is_bounded() -> None:
+    """Repeated failures grow the delay but never exceed the ceiling."""
+    delays = [data_gen._listener_backoff_seconds(count) for count in range(1, 40)]
+    assert delays[0] == data_gen._LISTENER_BACKOFF_BASE_SECONDS
+    assert delays == sorted(delays)
+    assert delays[-1] == data_gen._LISTENER_BACKOFF_MAX_SECONDS
 
 
 def test_incremental_mode_passes_the_whole_batch_to_update_insights(

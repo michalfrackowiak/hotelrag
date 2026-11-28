@@ -48,7 +48,7 @@ REQUIRED_FIELDS = (
     "expected_period",
     "expected_source",
     "acceptable_answers",
-    "review_status",
+    "mechanical_check_passed",
 )
 FILTER_KEYS = frozenset(
     {"hotel", "country", "arrival_date_year", "is_canceled", "month_from", "month_to"}
@@ -111,8 +111,10 @@ def schema_problems(case: dict[str, Any]) -> list[str]:
         problems.append(f"category must be one of {', '.join(CATEGORIES)}")
     if case.get("expected_classification") not in CLASSIFICATIONS:
         problems.append("expected_classification is not a valid class")
-    if case.get("review_status") != "reviewed":
-        problems.append("review_status must be 'reviewed'")
+    # A boolean mechanical check, never a human sign-off (F27). Quality
+    # thresholds stay PROPOSED until an owner approves a real measured run.
+    if case.get("mechanical_check_passed") is not True:
+        problems.append("mechanical_check_passed must be true (structural check only)")
 
     metrics = case.get("expected_metrics")
     if not isinstance(metrics, list) or not all(isinstance(item, str) and item for item in metrics):

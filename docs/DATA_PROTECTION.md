@@ -169,17 +169,23 @@ module. They require infrastructure choices and a named owner.
 
 ## Managed-secrets hand-off
 
-`secret_policy()` only *reports* policy. It inspects values already present in
-the environment (normally injected by a secret manager), returns setting
-**names only**, never logs or stores values, and does not read `.env` or
-`config.py` defaults. A missing value is reported as missing; a value containing
-documented placeholder markers (`changeme`, `your_`, `example`, `dummy`, `<...>`
-and similar) is reported as a placeholder. `DATABASE_PASSWORD` is required;
-`FEEDBACK_SESSION_SALT` is recommended for stable correlation hashes.
+`secret_policy()` inspects values already present in the environment (normally
+injected by a secret manager), returns setting **names only**, never logs or
+stores values, and does not read `.env` or `config.py` defaults. A missing value
+is reported as missing; a value containing documented placeholder markers
+(`changeme`, `your_`, `example`, `dummy`, `<...>` and similar) is reported as a
+placeholder. `DATABASE_PASSWORD` is required; `FEEDBACK_SESSION_SALT` is
+recommended for stable correlation hashes but may be left empty.
+
+`config.py` now calls `secret_policy()` during settings validation at startup:
+an empty or placeholder `DATABASE_PASSWORD` (including
+`your_database_password`) fails fast with an error that names only the setting.
+The conservative rule is deliberately limited to the required database secret;
+it does not require the optional salt, and no flag changes its default.
 
 | Value | Source required | Notes |
 |---|---|---|
-| `DATABASE_PASSWORD` | Managed secret store, injected at runtime | `config.py` rejects its `changeme` default; `.env.example` holds `your_database_password`, which must never be deployed. |
+| `DATABASE_PASSWORD` | Managed secret store, injected at runtime | Startup validation rejects placeholders via `secret_policy()`; `.env.example` holds `your_database_password`, which must never be deployed. |
 | `FEEDBACK_SESSION_SALT` | Managed secret store (recommended) | Without it, `feedback.py` generates a per-process salt. |
 | Backup-encryption key / passphrase | Managed secret store (if external encryption is chosen) | Not a setting today; required by the backup encryption decision above. |
 | Future provider API keys | Managed secret store (only if a managed LLM provider is approved) | None exist while ADR-0006 allows only local Ollama. |

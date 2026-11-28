@@ -8,7 +8,7 @@ This project is an interactive system that processes hotel booking data, generat
 
 ## Project planning
 
-See the [Product and Engineering Roadmap](ROADMAP.md) for prioritized releases, planned features, extensions, improvements, success metrics, and delivery criteria. All 53 roadmap checklist items are **marked**, and the shipped scaffolding is covered by lint, formatting, type checks and 664 passing tests — but **Phase 4 controls are scaffolds/flags-off by owner decision (D1–D8)**: identity, RBAC/tenant enforcement, TLS/secrets, durable jobs, load tests and the 99.9% SLO are deferred, and quality/capacity numbers remain PROPOSED. Production gates are tracked in [DECISIONS.md](DECISIONS.md); all eight owner decisions are recorded (five on 2026-11-26, three on 2026-11-27). A recorded policy decision does not mean the control is implemented — see the implementation prerequisites and negative tests in DECISIONS.md. The architecture records are in [docs/adr](docs/adr/README.md).
+See the [Product and Engineering Roadmap](ROADMAP.md) for prioritized releases, planned features, extensions, improvements, success metrics, and delivery criteria. All 53 roadmap checklist items are **marked**, and the shipped scaffolding is covered by lint, formatting, type checks and 703 passing tests — but **Phase 4 controls are scaffolds/flags-off by owner decision (D1–D8)**: identity, RBAC/tenant enforcement, TLS/secrets, durable jobs, load tests and the 99.9% SLO are deferred, and quality/capacity numbers remain PROPOSED. Production gates are tracked in [DECISIONS.md](DECISIONS.md); all eight owner decisions are recorded (five on 2026-11-26, three on 2026-11-27). A recorded policy decision does not mean the control is implemented — see the implementation prerequisites and negative tests in DECISIONS.md. The architecture records are in [docs/adr](docs/adr/README.md).
 
 ## Features
 
@@ -372,10 +372,11 @@ Ollama is the only implemented model provider: `LLM_PROVIDER` accepts only
 dimensions, temperature, request timeout, retries, token limits, keep-alive and
 retrieval depth (`k`) are set through environment variables in `.env` (see
 `.env.example`) and validated by `backend/config.py`. Changing them requires no
-code edits — just restart the backend. Embedding dimensions, timeout and retries
-are validated but currently have no runtime effect (metadata only) because the
-pinned SDK has no matching constructor fields; keep-alive applies to generation
-only. Non-Ollama providers are not implemented and are not permitted by owner
+code edits — just restart the backend. The timeout is forwarded to both Ollama
+clients and retries bound transient generation failures; embedding dimensions
+remain traceability metadata because the SDK derives them from the model.
+Keep-alive applies to generation only. Non-Ollama providers are not implemented
+and are not permitted by owner
 decision 2026-11-26 (ADR-0006 is accepted for v1 as local Ollama only).
 
 See [docs/PROVIDERS.md](docs/PROVIDERS.md) for the full setting table with
@@ -431,12 +432,17 @@ python evals/retrieval_experiments.py --set evals/v1/eval_set.jsonl --out evals/
 ## Network and request limits
 
 - **CORS:** Cross-origin requests are accepted only from the origins listed in
-  `CORS_ORIGINS` (JSON list, e.g. `["http://localhost:8501"]`). Only `GET`,
-  `POST` and `DELETE` with the `Content-Type` header are allowed; credentials
-  are not allowed and no wildcard origins, methods, or headers are used.
-- **Payload limit:** Request bodies larger than `MAX_REQUEST_BODY_BYTES`
+  `CORS_ORIGINS` (JSON list, e.g. `["http://localhost:8501"]`). The allowed
+  methods are `GET`, `POST`, `PUT`, `PATCH` and `DELETE`; the allowed headers are
+  `Content-Type`, `Authorization`, `X-User-ID`, `X-User-Role` and `X-Trace-ID`
+  (`X-User-Role` is ignored once verified identity is enabled). Credentials are
+  not allowed and no wildcard origins, methods or headers are used.
+- **Payload limit:** JSON request bodies larger than `MAX_REQUEST_BODY_BYTES`
   (default `1048576` bytes / 1 MiB) are rejected with HTTP `413` and
-  `code: "payload_too_large"`. Requests without a body (e.g. `GET`) are unaffected.
+  `code: "payload_too_large"`. The limit counts actual streamed bytes, so a
+  chunked/length-less body cannot bypass it; multipart uploads keep their own
+  `MAX_UPLOAD_BYTES` (5 MiB) ceiling. Requests without a body (e.g. `GET`) are
+  unaffected.
 - **Timeouts:** The frontend uses `(connect, read)` timeouts for every API call,
   configured by `FRONTEND_CONNECT_TIMEOUT_SECONDS` (default `5.0`) and
   `FRONTEND_READ_TIMEOUT_SECONDS` (default `30.0`). Database connection attempts
@@ -449,9 +455,14 @@ Rate limits (rolling per-minute and per-second windows), the upload ceiling,
 estimated daily model-token quotas and structured audit lines are configured
 through `RATE_LIMIT_*`, `MAX_UPLOAD_BYTES`, `MODEL_DAILY_TOKEN_QUOTA` and
 `AUDIT_LOG_ENABLED` in `.env.example`. Caller identity is still a provisional
-`X-User-ID` header, so these controls are **not authentication**. The ADR-0002
-authorization matrix is approved (2026-11-26); enforcement is opt-in and off by
-default until verified identity exists (D1). See
+`X-User-ID` header when `AUTH_ENABLED=false`, so these controls are **not
+authentication** in that mode. With verified auth enabled, rate limits and token
+quotas are keyed on the verified subject (rotating `X-User-ID` does not reset a
+budget) and a coarse per-IP budget runs before the guards. Audit lines cover
+`ask`, `export`, conversation/session mutations and 401/403 denials, carrying
+only allowlisted actions, salted caller hashes and validated identifiers. The
+ADR-0002 authorization matrix is approved (2026-11-26); enforcement is opt-in
+and off by default until verified identity exists (D1). See
 [docs/ABUSE_CONTROLS.md](docs/ABUSE_CONTROLS.md) for limits, 429 bodies, the
 quota estimation caveat and the audit event schema.
 
@@ -568,7 +579,10 @@ index and in-memory state in service.
 
 - Do not commit real credentials. Configuration is loaded from environment variables
   (see `.env.example`); copy it to `.env` and fill in your own values. `.env` and
-  other secret files are gitignored.
+  other secret files are gitignored. At startup, `data_protection.secret_policy()`
+  rejects an empty `DATABASE_PASSWORD` or a documented placeholder such as
+  `your_database_password`; the error names only the setting, never the value.
+  `FEEDBACK_SESSION_SALT` stays optional (an unset salt uses a per-process one).
 - **Credential rotation:** Earlier versions of this project committed a hardcoded
   database password (`admin`). Any database or environment that ever used that
   value must be treated as compromised: rotate the PostgreSQL password (and any
@@ -615,14 +629,15 @@ Configuration lives in `pyproject.toml`:
   ignored and untyped function bodies checked; strict mode is not enabled yet.
 - **pytest** adds both the repository root and `backend/` to the import path so
   the backend's flat imports resolve in tests, and uses strict marker handling.
-- **Coverage** is measured over `backend/` with branch coverage. The report
-  fails below **80%**, the roadmap's backend business-logic coverage target.
+- **Coverage** is measured over `backend/` with branch coverage. The current
+  suite reports about **89%**, above the roadmap's 80% target; enforcement is
+  intentionally left off pending owner sign-off of the target as an approved gate.
 
 **Verification status:** these checks pass on the current tree —
 `ruff check .`, `ruff format --check .`, `mypy backend` (31 source files) and
-`pytest tests -q` with 664 passed and 4 optional skips (PostgreSQL integration
-when `TEST_DATABASE_URL` is unset, and real-model Ollama smoke tests without
-`OLLAMA_SMOKE=1`). On a new
+`pytest tests -q` with 703 passed and 5 optional skips (PostgreSQL integration
+tests and the Alembic drill when `TEST_DATABASE_URL` is unset, and real-model
+Ollama smoke tests without `OLLAMA_SMOKE=1`). On a new
 machine, install the `dev` extra before running them.
 
 ## Continuous integration
@@ -634,14 +649,14 @@ Jobs that install Python packages use the pinned runtime dependencies from
 | CI job | What it runs on each PR | Local equivalent |
 |---|---|---|
 | `lint-and-types` | `ruff check .`, `ruff format --check .`, `mypy backend` | `ruff check .`, `ruff format --check .`, `mypy backend` |
-| `unit-tests` | `pytest -m "not ollama_smoke" -ra` (analytics, API, frontend helper and UI smoke tests; DB-backed tests auto-skip without `TEST_DATABASE_URL`) | `pytest -m "not ollama_smoke"` |
+| `unit-tests` | `pytest -m "not ollama_smoke" --cov=backend --cov-report=term-missing --cov-report=xml:coverage.xml -ra` (analytics, API, frontend helper and UI smoke tests; DB-backed tests auto-skip without `TEST_DATABASE_URL`) | `pytest -m "not ollama_smoke"` |
 | `integration-tests` | `pytest -m integration -ra` against a disposable `postgres:16` service | `pytest -m integration` |
 | `dependency-scan` | `pip-audit -r requirements.lock.txt` for known vulnerabilities in pinned dependencies | `pip-audit -r requirements.lock.txt` |
 | `secret-scan` | Gitleaks scan of the repository history for committed secrets | `gitleaks detect --source .` (requires a local Gitleaks install) |
 
-The unit-test job deliberately does **not** pass `--cov` / `--cov-fail-under`:
-`pyproject.toml` declares a coverage target of **80%** that the current suite
-has not reached yet, so enforcing it in CI would fail a clean checkout.
+The unit-test job publishes `term-missing` and XML coverage reports but does
+**not** pass `--cov-fail-under`: the roadmap's 80% target is measured (about
+89% today), yet approving it as a blocking CI gate needs owner sign-off.
 Coverage reporting remains available locally with
 `pytest --cov=backend --cov-report=term-missing`.
 

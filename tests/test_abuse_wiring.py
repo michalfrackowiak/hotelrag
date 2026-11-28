@@ -10,6 +10,7 @@ import logging
 import re
 
 import abuse
+import identity
 import pytest
 from fastapi.testclient import TestClient
 
@@ -83,6 +84,43 @@ def test_quota_denial_short_circuits_ask(
     assert quota_calls[0][2] == "quota-user"
 
 
+def test_verified_subject_keys_the_quota_instead_of_the_spoofable_header(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F15: rotating X-User-ID cannot reset a verified caller's token budget."""
+    monkeypatch.setattr(config.settings, "auth_enabled", True)
+
+    async def _verified(authorization: str | None) -> identity.IdentityContext:
+        return identity.IdentityContext(subject="verified-user", authenticated=True)
+
+    monkeypatch.setattr(identity, "current_identity", _verified)
+    monkeypatch.setattr(rag, "qa_chain", _UnusedQAChain())
+    monkeypatch.setattr(rag, "session_store", sessions.SessionStore())
+
+    quota_calls: list[str | None] = []
+
+    def _deny(prompt, answer="", *, caller=None, client_host=None):
+        quota_calls.append(caller)
+        return abuse.QuotaDecision(
+            allowed=False,
+            estimated_tokens=abuse.estimate_tokens(prompt, answer),
+            used=10,
+            limit=10,
+            reset_at=0.0,
+        )
+
+    monkeypatch.setattr(main, "token_quota_decision", _deny)
+
+    response = client.post(
+        f"{_API}/ask",
+        json={"question": "What was July revenue?"},
+        headers={"X-User-ID": "spoofed-user", "Authorization": "Bearer fake-verified-token"},
+    )
+
+    assert response.status_code == 429
+    assert quota_calls == ["verified-user"]
+
+
 def test_view_create_emits_allowlisted_audit_event(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -149,3 +187,132 @@ def test_upload_cap_uses_configured_setting(
 
     assert response.status_code == 413
     assert response.json()["detail"] == imports.MSG_TOO_LARGE
+
+
+# ---------------------------------------------------------------------------
+# F18: identifier-only audit lines for egress/chat/denials
+# ---------------------------------------------------------------------------
+
+
+def _audit_events(caplog: pytest.LogCaptureFixture) -> list[dict]:
+    return [json.loads(record.getMessage()) for record in caplog.records if record.name == "audit"]
+
+
+def test_ask_audit_line_never_carries_the_question(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="audit")
+    secret = "QUESTION_MARKER_DO_NOT_ECHO"
+
+    response = client.post(
+        f"{_API}/ask",
+        json={"question": secret},
+        headers={"X-User-ID": "alice"},
+    )
+
+    assert response.status_code == 503  # no QA chain in tests
+    events = _audit_events(caplog)
+    assert len(events) == 1
+    assert events[0]["action"] == "ask"
+    assert events[0]["outcome"] == "failure"
+    assert events[0]["request_id"] == response.headers["X-Request-ID"]
+    rendered = caplog.records[0].getMessage()
+    assert secret not in rendered
+    assert "alice" not in rendered
+    assert events[0]["caller_hash"] != "alice"
+
+
+def test_export_audit_line_has_no_exported_content(
+    client: TestClient,
+    caplog: pytest.LogCaptureFixture,
+    patch_read_sql,
+    golden_df,
+) -> None:
+    patch_read_sql(golden_df)
+    caplog.set_level(logging.INFO, logger="audit")
+
+    response = client.post(f"{_API}/export", json={"format": "csv"})
+
+    assert response.status_code == 200
+    events = _audit_events(caplog)
+    assert len(events) == 1
+    assert events[0]["action"] == "export"
+    assert events[0]["outcome"] == "success"
+    assert set(events[0]) == {
+        "event",
+        "timestamp",
+        "action",
+        "caller_hash",
+        "request_id",
+        "outcome",
+        "target_id",
+    }
+    assert "hotel" not in caplog.records[0].getMessage()
+    assert "revenue" not in caplog.records[0].getMessage()
+
+
+def test_conversation_create_audit_uses_validated_identifier_only(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(sessions, "session_store", sessions.SessionStore())
+    caplog.set_level(logging.INFO, logger="audit")
+
+    response = client.post(f"{_API}/conversations", headers={"X-User-ID": "alice"})
+    assert response.status_code == 200
+
+    events = _audit_events(caplog)
+    assert len(events) == 1
+    assert events[0]["action"] == "conversation_create"
+    assert events[0]["target_id"] is None  # create has no path identifier
+    assert "alice" not in caplog.records[0].getMessage()
+
+    # A mutation with an id in the path emits that validated identifier only.
+    session_id = response.json()["id"]
+    caplog.clear()
+    renamed = client.patch(
+        f"{_API}/conversations/{session_id}",
+        json={"title": "Renamed"},
+        headers={"X-User-ID": "alice"},
+    )
+    assert renamed.status_code == 200
+    events = _audit_events(caplog)
+    assert len(events) == 1
+    assert events[0]["action"] == "conversation_update"
+    assert events[0]["target_id"] == session_id
+
+
+def test_authorization_denials_emit_denied_audit_line(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="audit")
+    monkeypatch.setattr(config.settings, "auth_enabled", True)
+
+    unauthorized = client.get(f"{_API}/auth/me")  # no Bearer token
+    assert unauthorized.status_code == 401
+
+    class _ViewerVerifier:
+        def verify(self, token: str) -> identity.IdentityContext:
+            return identity.identity_from_claims({"sub": "viewer-sub", "roles": ["viewer"]})
+
+    monkeypatch.setattr(identity, "_verifier", _ViewerVerifier())
+    monkeypatch.setattr(config.settings, "authorization_enforced", True)
+    forbidden = client.post(
+        f"{_API}/export",
+        json={"format": "csv"},
+        headers={"Authorization": "Bearer some-token"},
+    )
+    assert forbidden.status_code == 403
+
+    events = _audit_events(caplog)
+    assert len(events) == 2
+    assert all(event["action"] == "access_denied" for event in events)
+    assert all(event["outcome"] == "denied" for event in events)
+    assert all(event["target_id"] is None for event in events)
+    for record in caplog.records:
+        if record.name == "audit":
+            assert "viewer-sub" not in record.getMessage()
+            assert "some-token" not in record.getMessage()

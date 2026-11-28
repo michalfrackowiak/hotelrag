@@ -427,9 +427,10 @@ def test_metrics_endpoint_serves_prometheus_text(client: TestClient) -> None:
     assert response.headers["content-type"].startswith("text/plain")
     assert "# TYPE http_requests_total counter" in response.text
     assert "# TYPE http_request_duration_ms histogram" in response.text
-    assert f'http_requests_total{{method="GET",path="{_API}/health/live",status="200"}}' in (
-        response.text
-    )
+    # FastAPI 0.165/Starlette 1.x expose the route template without the
+    # include_router prefix on scope["route"].path, which is what the metric
+    # label uses; the raw URL (with the prefix) is deliberately not used.
+    assert 'http_requests_total{method="GET",path="/health/live",status="200"}' in (response.text)
     assert "cache_hits_total" in response.text
     assert "cache_misses_total" in response.text
     assert client.get("/metrics").status_code == 200

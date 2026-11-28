@@ -1,6 +1,7 @@
 import math
 from urllib.parse import quote, urlparse
 
+from data_protection import secret_policy
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -119,6 +120,10 @@ class Settings(BaseSettings):
     # API derives them from the model and has no constructor field for them.
     ollama_embedding_dimensions: int | None = None
     ollama_temperature: float = 0.0
+    # Both runtime limits are now enforced by rag.py: the timeout is forwarded
+    # as ``client_kwargs["timeout"]`` to the pinned langchain_ollama 1.2.0
+    # clients, and retries bound the chain-invocation attempts on transient
+    # network errors. Embedding dimensions stay metadata only (SDK derives them).
     ollama_request_timeout_seconds: float = 120.0
     ollama_max_retries: int = 2
     ollama_max_tokens: int | None = None
@@ -183,11 +188,17 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_settings(self) -> "Settings":
         # Critical settings must be explicitly configured; fail fast rather than silently defaulting.
+        # Shared secret policy (D7) is applied at startup, not just documented:
+        # report.placeholders catches values copied from .env.example such as
+        # "your_database_password". Only setting NAMES reach the error message;
+        # the candidate value is never logged or echoed. FEEDBACK_SESSION_SALT
+        # stays optional here (auth is off by default), so an unset salt is fine.
         database_password = (self.database_password or "").strip()
-        if not database_password or database_password == "changeme":
+        report = secret_policy({"DATABASE_PASSWORD": database_password})
+        if not report.valid or report.placeholders:
             raise ValueError(
-                "DATABASE_PASSWORD must be set to a valid database password via the DATABASE_PASSWORD "
-                "environment variable or the .env file; the default placeholder value is not allowed."
+                "DATABASE_PASSWORD must be injected via the DATABASE_PASSWORD environment variable "
+                "or .env file and must not be empty or a documented placeholder value"
             )
         if self.database_port < 1 or self.database_port > 65535:
             raise ValueError(f"DATABASE_PORT must be between 1 and 65535, got {self.database_port}")

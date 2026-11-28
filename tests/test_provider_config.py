@@ -8,6 +8,7 @@ custom pytest marker is needed.
 import math
 from urllib.parse import unquote, urlparse
 
+import httpx
 import pytest
 from sqlalchemy.engine import make_url
 
@@ -92,7 +93,7 @@ class _FakeLLM:
 def test_embedding_helper_passes_only_supported_configured_values(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Embeddings receive model/URL/temperature; keep-alive is generation-only."""
+    """Embeddings get model/URL/temperature plus the real HTTP client timeout."""
     calls: list[dict] = []
 
     def fake_embeddings(**kwargs: object) -> _FakeEmbeddings:
@@ -103,6 +104,7 @@ def test_embedding_helper_passes_only_supported_configured_values(
     monkeypatch.setattr(settings, "ollama_embedding_model", "embed-x:latest")
     monkeypatch.setattr(settings, "ollama_base_url", "http://example.invalid:11434")
     monkeypatch.setattr(settings, "ollama_temperature", 0.25)
+    monkeypatch.setattr(settings, "ollama_request_timeout_seconds", 30.5)
     monkeypatch.setattr(settings, "ollama_keep_alive", "10m")
     monkeypatch.setattr(settings, "ollama_embedding_dimensions", 768)
 
@@ -114,9 +116,10 @@ def test_embedding_helper_passes_only_supported_configured_values(
             "model": "embed-x:latest",
             "base_url": "http://example.invalid:11434",
             "temperature": 0.25,
+            "client_kwargs": {"timeout": 30.5},
         }
     ]
-    # 0.2.x OllamaEmbeddings has no keep_alive field; forwarding it would fail.
+    # OllamaEmbeddings has no keep_alive field; forwarding it would fail.
     assert "keep_alive" not in calls[0]
     assert "embedding_dimensions" not in calls[0]
 
@@ -150,12 +153,57 @@ def test_llm_helper_passes_only_supported_configured_values(
             "temperature": 0.25,
             "keep_alive": "10m",
             "num_predict": 512,
+            "client_kwargs": {"timeout": 30.5},
         }
     ]
-    # Neither setting has a constructor field in the pinned SDK, so skipping
-    # them must not raise TypeError and must not silently change the call.
-    assert "timeout" not in calls[0]
+    # The SDK has no timeout/max_retries constructor fields: the timeout goes
+    # through client_kwargs and retries are bounded at the chain boundary.
     assert "max_retries" not in calls[0]
+
+
+def test_generation_retries_only_transient_errors_with_a_bounded_attempt_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F23: a dropped connection is retried, exhausted retries propagate."""
+    calls: list[dict] = []
+
+    class _FlakyChain:
+        def invoke(self, inputs: dict) -> dict[str, str]:
+            calls.append(dict(inputs))
+            if len(calls) < 3:
+                raise httpx.ConnectError("simulated Ollama connection drop")
+            return {"answer": "recovered"}
+
+    monkeypatch.setattr(settings, "ollama_max_retries", 2)
+    assert rag._invoke_qa_chain(_FlakyChain(), {"input": "question"}) == {"answer": "recovered"}
+    assert len(calls) == 3
+
+    calls.clear()
+
+    class _AlwaysFailingChain:
+        def invoke(self, inputs: dict) -> dict[str, str]:
+            calls.append(dict(inputs))
+            raise httpx.ReadTimeout("simulated stalled Ollama response")
+
+    monkeypatch.setattr(settings, "ollama_max_retries", 1)
+    with pytest.raises(httpx.ReadTimeout):
+        rag._invoke_qa_chain(_AlwaysFailingChain(), {"input": "question"})
+    assert len(calls) == 2  # one initial attempt plus one bounded retry
+
+
+def test_generation_never_retries_application_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A bad prompt/chain error is not a network blip and must fail immediately."""
+    calls: list[int] = []
+
+    class _BrokenChain:
+        def invoke(self, inputs: dict) -> dict[str, str]:
+            calls.append(1)
+            raise ValueError("bad chain input")
+
+    monkeypatch.setattr(settings, "ollama_max_retries", 5)
+    with pytest.raises(ValueError, match="bad chain input"):
+        rag._invoke_qa_chain(_BrokenChain(), {"input": "question"})
+    assert len(calls) == 1
 
 
 def test_helpers_skip_unset_optional_constructor_values(
@@ -254,3 +302,27 @@ def test_authorization_enforcement_requires_verified_identity() -> None:
     default = _settings()
     assert default.auth_enabled is False
     assert default.authorization_enforced is False
+
+
+# ---------------------------------------------------------------------------
+# F19: startup secret policy (names only, no values in errors)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "password",
+    ["", "   ", "changeme", "your_database_password", "EXAMPLE_PASSWORD", "<from-vault>"],
+)
+def test_placeholder_database_password_fails_startup(password: str) -> None:
+    """secret_policy() rejects placeholders copied from .env.example/defaults."""
+    with pytest.raises(ValueError, match="DATABASE_PASSWORD") as excinfo:
+        _settings(database_password=password)
+    if password.strip():  # the empty-string check is trivially contained in any text
+        assert password.strip() not in str(excinfo.value)
+
+
+def test_optional_feedback_salt_can_stay_empty() -> None:
+    """The conservative rule requires only the database secret while auth is off."""
+    config = _settings(database_password="generated-secret-9f3a", auth_enabled=False)
+    assert config.database_password == "generated-secret-9f3a"
+    # No FEEDBACK_SESSION_SALT is present in _settings; that is intentional.

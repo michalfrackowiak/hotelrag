@@ -65,9 +65,11 @@ curl -X POST http://localhost:8000/api/v1/generate-data \
 > mutation and shared-object endpoint. Until then, treat this as
 > deny-by-default protection, not authentication.
 
-The browser frontend is not configured to send custom headers (its CORS policy
-allows only `Content-Type`), so this endpoint is intended for CLI/local use;
-the CORS and auth wiring must be updated together when real auth lands.
+The browser frontend is not configured to send custom identity headers. The
+backend CORS policy allows `GET/POST/PUT/PATCH/DELETE` and the `Content-Type`,
+`Authorization`, `X-User-ID`, `X-User-Role` and `X-Trace-ID` headers from
+configured origins, so this endpoint is intended for CLI/local use until verified
+identity (D1) exists.
 
 ## 4. Why mutations are deny-by-default
 

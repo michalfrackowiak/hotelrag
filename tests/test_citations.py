@@ -11,6 +11,7 @@ import logging
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pandas as pd
 import pytest
 from langchain_core.language_models.llms import LLM
@@ -20,6 +21,7 @@ import rag
 import safety
 import schemas
 import sessions
+from config import settings
 
 _REQUIRED_CITATION_KEYS = {
     "metric",
@@ -326,6 +328,30 @@ def test_real_single_retrieval_chain_never_overwrites_the_gated_context(
     assert "Total revenue is 240.00." in response.answer
     assert "999.00" not in response.answer
     assert [citation.text for citation in response.citations] == [gated.page_content]
+
+
+def test_ask_retries_transient_generation_errors_through_the_bounded_wrapper(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F23: /ask uses the retry-capable invocation path, not a raw chain call."""
+    calls: list[int] = []
+
+    class _FlakyQAChain:
+        def invoke(self, inputs: dict) -> dict[str, str]:
+            calls.append(1)
+            if len(calls) < 3:
+                raise httpx.ConnectError("simulated Ollama connection drop")
+            return {"answer": "recovered"}
+
+    monkeypatch.setattr(rag, "vector_store", _ScoredStore([(_revenue_doc(), 0.25)]))
+    monkeypatch.setattr(rag, "qa_chain", _FlakyQAChain())
+    monkeypatch.setattr(settings, "ollama_max_retries", 2)
+
+    response = _ask()
+
+    assert response.status == "answered"
+    assert response.answer == "recovered"
+    assert len(calls) == 3
 
 
 def test_history_aware_retriever_uses_a_dedicated_standalone_question_prompt(

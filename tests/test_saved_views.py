@@ -7,7 +7,9 @@ isolated store. No PostgreSQL, Ollama or Streamlit service is needed.
 
 import re
 
+import identity
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 import config
@@ -31,6 +33,32 @@ def store(monkeypatch: pytest.MonkeyPatch) -> views.ViewStore:
 def client() -> TestClient:
     """Return an in-process HTTP client that inspects 500 responses."""
     return TestClient(main.app, raise_server_exceptions=False)
+
+
+@pytest.fixture
+def verified_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Replace identity with a fake verifier mapping tokens to verified users.
+
+    A token ``Bearer alice:viewer`` resolves to subject ``alice``; no token is
+    accepted once auth is enabled, so header-only callers fail closed.
+    """
+    monkeypatch.setattr(config.settings, "auth_enabled", True)
+
+    async def _verified(authorization: str | None) -> identity.IdentityContext:
+        if not authorization:
+            raise HTTPException(
+                status_code=401,
+                detail=identity.MISSING_BEARER_DETAIL,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        subject, *roles = authorization.removeprefix("Bearer ").split(":")
+        return identity.IdentityContext(
+            subject=subject or "verified-user",
+            roles=tuple(role for role in roles if role),
+            authenticated=True,
+        )
+
+    monkeypatch.setattr(identity, "current_identity", _verified)
 
 
 def _auth(user: str) -> dict[str, str]:
@@ -442,3 +470,124 @@ def test_api_unknown_view_returns_404(
 
     body = _assert_error(calls[action](), 404, "not_found")
     assert body["detail"] == "View not found"
+
+
+# ---------------------------------------------------------------------------
+# Verified-subject ownership (U1.1 / F14)
+# ---------------------------------------------------------------------------
+
+
+def test_verified_subject_owns_views_and_spoofed_header_is_ignored(
+    client: TestClient, store: views.ViewStore, verified_identity: None
+) -> None:
+    """The verified subject owns and manages a view; a spoofed id cannot."""
+    alice = {"Authorization": "Bearer alice-verified:viewer", "X-User-ID": "bob-spoof"}
+    created = client.post(f"{_API}/views", headers=alice, json={"name": "Private view"})
+    assert created.status_code == 200, created.text
+    view = created.json()
+    assert view["owner"] == "alice-verified"
+    assert "bob-spoof" not in created.text
+
+    listed = client.get(f"{_API}/views", headers=alice)
+    assert [item["id"] for item in listed.json()["views"]] == [view["id"]]
+    assert client.get(f"{_API}/views/{view['id']}", headers=alice).status_code == 200
+
+    bob = {"Authorization": "Bearer bob-verified:viewer", "X-User-ID": "alice-verified"}
+    assert client.get(f"{_API}/views", headers=bob).json()["views"] == []
+    _assert_error(client.get(f"{_API}/views/{view['id']}", headers=bob), 404, "not_found")
+
+    path = f"{_API}/views/{view['id']}"
+    forbidden = [
+        client.put(path, headers=bob, json={"name": "Hijacked"}),
+        client.patch(f"{path}/share", headers=bob, json={"shared": True}),
+        client.delete(path, headers=bob),
+    ]
+    for response in forbidden:
+        body = _assert_error(response, 403, "forbidden")
+        assert body["detail"] == "Only the owner can modify this view"
+        assert "Hijacked" not in response.text
+        assert "alice-verified" not in response.text
+        assert "bob-spoof" not in response.text
+    # A foreign private view is not visible, so duplication looks like a 404.
+    _assert_error(client.post(f"{path}/duplicate", headers=bob, json={}), 404, "not_found")
+
+    unchanged = client.get(path, headers=alice).json()
+    assert unchanged["name"] == "Private view"
+    assert unchanged["owner"] == "alice-verified"
+    assert unchanged["shared"] is False
+
+
+def test_verified_administrator_can_manage_another_owner_view(
+    client: TestClient, store: views.ViewStore, verified_identity: None
+) -> None:
+    """A verified administrator overrides ownership; the copy is admin-owned."""
+    created = client.post(
+        f"{_API}/views",
+        headers={"Authorization": "Bearer alice-verified:viewer"},
+        json={"name": "Alice view"},
+    )
+    view = created.json()
+    admin = {"Authorization": "Bearer admin-verified:administrator", "X-User-ID": "nobody"}
+    path = f"{_API}/views/{view['id']}"
+
+    assert [item["id"] for item in client.get(f"{_API}/views", headers=admin).json()["views"]] == [
+        view["id"]
+    ]
+    assert client.get(path, headers=admin).json()["name"] == "Alice view"
+    renamed = client.put(path, headers=admin, json={"name": "Admin renamed"})
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["name"] == "Admin renamed"
+    assert client.patch(f"{path}/share", headers=admin, json={"shared": True}).status_code == 200
+    duplicated = client.post(f"{path}/duplicate", headers=admin, json={"name": "Admin copy"})
+    assert duplicated.status_code == 200, duplicated.text
+    assert duplicated.json()["owner"] == "admin-verified"
+    assert client.delete(path, headers=admin).json() == {"deleted": True}
+    _assert_error(client.get(path, headers=admin), 404, "not_found")
+
+
+def test_verified_auth_without_token_cannot_reach_views(
+    client: TestClient, store: views.ViewStore, verified_identity: None
+) -> None:
+    """With auth enabled a header-only caller is rejected, not treated as owner."""
+    created = client.post(
+        f"{_API}/views",
+        headers={"Authorization": "Bearer alice-verified:viewer"},
+        json={"name": "Private view"},
+    )
+    path = f"{_API}/views/{created.json()['id']}"
+    spoofed = {"X-User-ID": "alice-verified"}
+
+    for response in (
+        client.get(f"{_API}/views", headers=spoofed),
+        client.get(path, headers=spoofed),
+        client.put(path, headers=spoofed, json={"name": "Hijacked"}),
+        client.delete(path, headers=spoofed),
+    ):
+        body = _assert_error(response, 401, "unauthorized")
+        assert body["detail"] == "Missing Bearer authorization token"
+    assert (
+        client.get(path, headers={"Authorization": "Bearer alice-verified:viewer"}).status_code
+        == 200
+    )
+
+
+def test_auth_disabled_keeps_provisional_ownership_and_ignores_role_header(
+    client: TestClient, store: views.ViewStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With auth off, X-User-ID still owns views and X-User-Role changes nothing."""
+    monkeypatch.setattr(config.settings, "auth_enabled", False)
+    created = client.post(f"{_API}/views", headers=_auth("alice"), json={"name": "Local view"})
+    view = created.json()
+    assert view["owner"] == "alice"
+
+    assert [
+        item["id"] for item in client.get(f"{_API}/views", headers=_auth("alice")).json()["views"]
+    ] == [view["id"]]
+    assert client.get(f"{_API}/views", headers=_auth("mallory")).json()["views"] == []
+    path = f"{_API}/views/{view['id']}"
+    spoofed_admin = {"X-User-ID": "mallory", "X-User-Role": "administrator"}
+    _assert_error(
+        client.put(path, headers=spoofed_admin, json={"name": "Hijacked"}), 403, "forbidden"
+    )
+    _assert_error(client.delete(path, headers=spoofed_admin), 403, "forbidden")
+    assert client.get(path, headers=_auth("alice")).json()["name"] == "Local view"
