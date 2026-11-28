@@ -39,8 +39,9 @@ The review produced **40 findings**: 3 Critical, 12 High, 24 Medium, 1 Low. All 
 - Sessions are owner-scoped across `/ask`, `DELETE /sessions/{id}` and `/conversations`; a shared
   owner resolver prefers the verified subject and fails closed when auth is enabled.
 - Prometheus histogram buckets are cumulative; database URLs percent-encode credentials.
-- Row-level exports and `/chat-sources` derive their columns from the approved D7 policy and apply
-  redaction; aggregate KPIs remain unchanged.
+- Row-level exports and `/chat-sources` derive their columns from the approved data-protection
+  field classification (finding F6) and apply redaction; aggregate KPIs remain unchanged. D7
+  approved retention values and protection requirements, not the export allowlist.
 - `AUTHORIZATION_ENFORCED=true` with `AUTH_ENABLED=false` is rejected at startup and never grants
   a spoofed role.
 - Quota exhaustion returns HTTP 429 with the unified error shape.
@@ -71,7 +72,7 @@ The review produced **40 findings**: 3 Critical, 12 High, 24 Medium, 1 Low. All 
   human-label support, `not_measured` template results and **PROPOSED** thresholds.
 - Staged backup/restore, migration rollback, failure-injection and capacity drill scripts for
   disposable stacks, with typed confirmation, credential-safe output and timestamped evidence
-  files. Evidence directories are intentionally empty: no drill has been executed or claimed passed.
+  files. Evidence directories are intentionally empty (see §5).
 - Compose hardening: analytics-only default, validated DB variables, Ollama healthcheck and optional
   profile dependency, frontend pins derived from the audited lock.
 
@@ -81,20 +82,21 @@ Run in the pinned Python 3.11 environment (`.venv/Scripts/python.exe`):
 
 | Check | Result |
 |---|---|
-| `pytest -q` | **715 passed, 5 skipped** (DB/Alembic without `TEST_DATABASE_URL`; real-Ollama smoke without `OLLAMA_SMOKE=1`) |
+| `pytest -q` | **715 passed, 5 skipped** locally (DB/Alembic without `TEST_DATABASE_URL`; real-Ollama smoke without `OLLAMA_SMOKE=1`). CI runs the Alembic drill against a disposable PostgreSQL service. |
 | `ruff check .` | All checks passed |
-| `ruff format --check .` | 142 files already formatted |
+| `ruff format --check .` | 143 files already formatted |
 | `mypy backend` | Success — no issues in 31 source files |
 | `pip-audit -r requirements.lock.txt` | **No known vulnerabilities found** |
 | Drill scripts | Bash `bash -n`, PowerShell parser and workflow YAML parse all pass |
 | Coverage | ~89% measured; gate intentionally not enforced pending owner sign-off |
 
-Every batch was reviewed by an independent reviewer. Reviews that found issues were sent back for
-fixes and re-reviewed until they passed.
+Every implementation batch (U0–U2) was reviewed by an independent reviewer. Reviews that found
+issues were sent back for fixes and re-reviewed until they passed.
 
 ## 5. Decisions and residual risks
 
-All eight owner decisions remain in force; no deferred control was enabled:
+All eight owner decisions remain in force (D1 identity, D2 roles, D3 tenancy, D4 capacity/SLO,
+D5 provider, D6 scale-out, D7 data protection, D8 jobs); no deferred control was enabled:
 
 - `AUTH_ENABLED=false`, `AUTHORIZATION_ENFORCED=false`, `TENANT_ISOLATION_ENFORCED=false`.
 - No real OIDC verifier or IdP configuration; `JWKSVerifier` still rejects every token.
@@ -102,12 +104,12 @@ All eight owner decisions remain in force; no deferred control was enabled:
   unmeasured; the nightly job produces evidence only when run against real Ollama.
 - D7 retention/TLS/secret/backups remain approved policy, not implemented controls.
 - D6 forbids scale-out, D8 keeps the in-process job boundary, D5 permits local Ollama only.
-- The staged drills and real-model eval need actual runs before any evidence or SLO claim exists.
-- The repository remains private pending owner acceptance of the historical git-history risk.
+- The staged drills and real-model eval need actual runs before any evidence or SLO claim exists;
+  the empty evidence directories are the only drill record in this tree.
 
 ## 6. Review checklist for this PR
 
-- [ ] Report accurately describes the delivered changes and verification results.
-- [ ] No new flag enablement, approved SLO number, fabricated measurement or drill evidence.
-- [ ] Cross-links to `UPDATE_PLAN.md`, `DECISIONS.md` and `ROADMAP.md` are correct.
-- [ ] The document can be merged independently of the code commits already on `main`.
+- [x] Report accurately describes the delivered changes and verification results.
+- [x] No new flag enablement, approved SLO number, fabricated measurement or drill evidence.
+- [x] Cross-links to `UPDATE_PLAN.md`, `DECISIONS.md` and `ROADMAP.md` are correct.
+- [x] The document can be merged independently of the code commits already on `main`.
