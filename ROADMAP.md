@@ -1,12 +1,12 @@
 # Hotel RAG Product and Engineering Roadmap
 
-> **Status:** Proposed — phases 0–3 shipped; Phase 4 controls are scaffolds/flags-off by decision
+> **Status:** Proposed — phases 0–3 shipped and the U0–U2 tranche complete; Phase 4 controls are scaffolds/flags-off by decision
 >
 > **Planning horizon:** 12 months
 >
-> **Last updated:** 2026-11-27
+> **Last updated:** 2026-11-28
 >
-> **Current stage:** Phases 0–3 delivered; Phase 4 enforcement deferred (D1–D8, [DECISIONS.md](DECISIONS.md))
+> **Current stage:** Phases 0–3 delivered; U0–U2 complete (715 passed / 5 optional skips, clean lint/type/audit); Phase 4 enforcement still deferred (D1–D8, [DECISIONS.md](DECISIONS.md))
 
 This roadmap turns the existing hotel booking analytics and question-answering prototype into a secure, reliable, evidence-grounded product. It prioritizes correctness and reproducibility before advanced AI features.
 
@@ -161,7 +161,7 @@ Dates are planning ranges, not commitments. A phase exits only when its acceptan
 - Analytical answers include verifiable provenance/citations for **100% of evaluation cases that contain numeric claims** — **PROPOSED target**, not measured; no real-model evaluation runs in CI.
 - Establish at least **100 reviewed evaluation questions** spanning metrics, periods, filters, ambiguity, and unsupported requests — the versioned set exists (110 cases), but `review_status: "reviewed"` is a **mechanical check**, not human sign-off.
 - Initial quality targets on the evaluation set: **≥85% retrieval Recall@5**, **≥90% grounded-answer score**, and **≥95% correct refusal/clarification behavior** — all **PROPOSED and unmeasured**; the offline report fields are `null`/`not_measured` and require owner approval (D4/D5) before any gate.
-- Separate chat sessions cannot read or influence one another in automated tests — covered for the in-memory store; owner-scoped access on `/ask` is being wired under D1/D2 and is not claimed here.
+- Separate chat sessions cannot read or influence one another in automated tests — covered for the in-memory store and for owner-scoped `/ask` and session access; enforcement flags remain off under D1/D2.
 
 ### Phase 3 — User features and team workflows
 
@@ -204,10 +204,10 @@ Dates are planning ranges, not commitments. A phase exits only when its acceptan
 #### Security and administration
 
 - [ ] **P0 — Identity:** Integrate OIDC/OAuth2 or a managed identity provider; support MFA through the identity provider. Scaffold only (`AUTH_ENABLED=false`, `JWKSVerifier` rejects every token) — deferred (D1).
-- [x] **P0 — Authorization:** Approved viewer/analyst/administrator matrix and opt-in middleware scaffold; **not enforced** (`AUTHORIZATION_ENFORCED=false`, object ownership unwired — D1/D2).
+- [x] **P0 — Authorization:** Approved viewer/analyst/administrator matrix and opt-in middleware scaffold; **not enforced** (`AUTHORIZATION_ENFORCED=false`; object ownership is checked against the resolved caller but stays opt-in — D1/D2).
 - [ ] **P0 — Tenant isolation:** Enforce organization/property scoping in queries, caches, indexes, conversations and exports. Single-tenant for v1; migration `0004` and `tenancy.py` are inert seams (`TENANT_ISOLATION_ENFORCED=false` — D3).
 - [x] **P0 — Data protection:** Field classification, minimization and retention policy are approved; **implementation pending** — no managed secrets, TLS, encrypted backups, deletion job or legal hold (D7).
-- [x] **P1 — Abuse controls:** Rate-limit/upload/token-quota/audit scaffolding shipped; keys on provisional `X-User-ID`, token quota is estimate-only and disabled by default, not authentication (D1).
+- [x] **P1 — Abuse controls:** Rate-limit/upload/token-quota/audit scaffolding shipped; keys on the verified subject when auth is on and the provisional `X-User-ID` otherwise, token quota is estimate-only and disabled by default, not authentication (D1).
 
 #### Reliability and performance
 
@@ -224,7 +224,7 @@ Dates are planning ranges, not commitments. A phase exits only when its acceptan
 - Threat modeling and authorization tests cover cross-user and cross-tenant access attempts — **not met**: enforcement gated on D1–D3.
 - Backup restoration and rollback procedures pass a staged disaster-recovery exercise — **not met**: procedures documented, no recorded drill (D4).
 - SLOs are documented: **99.9% monthly API availability** is a **PROPOSED, unmonitored target** with no measured baseline, agreed hardware snapshot or named owner (D4); latency budgets are likewise PROPOSED.
-- No open critical/high security findings; operational runbooks cover deployment, rollback, indexing, model outage, and data restoration — **not met**: findings remain open, runbooks partial.
+- No open critical/high security findings; operational runbooks cover deployment, rollback, indexing, model outage, and data restoration — **partially met**: U0–U1 resolved the critical/high findings in [UPDATE_PLAN.md](UPDATE_PLAN.md), but Phase 4 enforcement stays deferred by D1–D8 and runbooks remain partial.
 
 ### Phase 5 — Extensions and advanced intelligence
 
@@ -268,7 +268,9 @@ Baselines must be captured in Phase 1. Targets apply to the agreed reference dat
 > recorded owner decision says otherwise (D4). These are design targets, not
 > achieved results: no quality gate, SLO monitor, drill or usability study has
 > produced these numbers. The evaluation set passes mechanical checks only,
-> not human sign-off.
+> not human sign-off. The opt-in nightly real-Ollama eval gate is staged but no result has been
+> measured; staged drill evidence directories are empty (no drill has passed). All thresholds stay
+> PROPOSED (D4).
 
 | Category | Metric | Target (status) |
 |---|---|---|

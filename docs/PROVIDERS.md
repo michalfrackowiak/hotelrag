@@ -28,7 +28,7 @@ package change is needed to tune any of them.
 | `OLLAMA_MAX_RETRIES` | `2` | integer `0..5` | Bounded retries for transient generation failures at the `/ask` chain-invocation boundary (the SDK has no retry constructor field). |
 | `OLLAMA_MAX_TOKENS` | unset (`None`) | positive integer or unset | Generation `num_predict` (maximum generated tokens). Unset keeps the provider default. |
 | `OLLAMA_KEEP_ALIVE` | unset (`None`) | non-blank string (for example `5m`, `1h`) or unset/blank | Generation only: passed to `OllamaLLM`; blank means "use the Ollama default". `OllamaEmbeddings` has no `keep_alive` field, so it is never forwarded to embeddings. |
-| `RAG_RETRIEVAL_K` | `4` | integer `1..20` | Number of insights retrieved for answer context and citations. The QA chain's own LangChain retriever is unchanged. |
+| `RAG_RETRIEVAL_K` | `4` | integer `1..20` | Number of insights retrieved for answer context and citations. `/ask` passes the single gated result to the stuff-documents chain, so no second retriever can replace it; the history-aware retriever remains only as a fallback when no context is supplied. |
 
 `rag.py` constructs the clients through `_build_embeddings()` and
 `_build_llm()`. Each helper forwards **only** an explicit allowlist of kwargs

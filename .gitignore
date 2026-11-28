@@ -34,6 +34,10 @@ coverage.xml
 *.log
 logs/
 
+# Generated real-model eval records (nightly artifacts and human labels)
+evals/results/model_eval.nightly.json
+evals/results/v1_independent_labels.json
+
 # Generated FAISS indexes and metadata
 faiss_index/
 *.faiss

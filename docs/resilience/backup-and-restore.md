@@ -15,6 +15,33 @@
 This procedure targets the Compose `db` service (`postgres:16`) defined in
 `docker-compose.yml`. Run the commands from the repository root.
 
+## Staged drill script (U2.2 — not yet evidenced)
+
+[`scripts/drills/backup_restore.sh`](../../scripts/drills/backup_restore.sh)
+(PowerShell: [`backup_restore.ps1`](../../scripts/drills/backup_restore.ps1))
+automates a **disposable-only** version of the checklist below: it builds the
+backend image, starts the named project, applies `alembic upgrade head`, inserts
+two synthetic fixture rows, streams `pg_dump -Fc` to a temporary artifact,
+creates a **new** database, runs `pg_restore --clean --if-exists`, then compares
+revision, row count, revenue aggregate, fixture marker and the index set
+against the recorded baseline. It drops only the temporary restore database
+unless `DRILL_KEEP_RESTORE_DB=1`; whole-project teardown is opt-in.
+
+```bash
+export DRILL_TARGET_PROJECT=hotel-drill
+export DRILL_CONFIRM_DESTRUCTIVE=CONFIRM-DRILL   # only after verifying the target
+bash scripts/drills/backup_restore.sh
+```
+
+The guard refuses `hotel-rag`, `prod`/`live`-style targets and any project
+outside the disposable allowlist unless `DRILL_ALLOW_NON_DISPOSABLE_TARGET=1`
+is set by an owner. Each run writes
+`docs/resilience/evidence/<UTC timestamp>-backup-restore-<project>.yaml`; see
+[evidence/README.md](evidence/README.md). **No record has been committed, so no
+restore drill has been evidenced.** The manual checklist below is still the
+authoritative procedure for a full exercise, including off-host encrypted
+storage and volume-level restores that the script does not perform.
+
 ## What is and is not backed up
 
 | Asset | Source of truth | Backed up here? |
@@ -138,10 +165,13 @@ database must be stopped (not accepting writes) before the copy.
 
 ## Restore drill checklist
 
-Run this at least once before v1.0 and record the result. Use a **separate
-Compose project name** (`-p hotel-drill`) so the drill gets its own named
-volume and cannot touch production data. Use the same `.env`, but carry
-`-p hotel-drill` on every `docker compose` command below.
+Run this at least once before v1.0 and record the result; **no such record
+exists in this repository yet**. Use a **separate Compose project name**
+(`-p hotel-drill`) so the drill gets its own named volume and cannot touch
+production data. Use the same `.env`, but carry `-p hotel-drill` on every
+`docker compose` command below. The staged script described above covers the
+logical-dump subset; the remaining checklist items (off-host encrypted copies,
+volume-level copy, smoke checks, named sign-off) stay manual.
 
 - [ ] Start and wait for the disposable stack:
 
@@ -209,10 +239,13 @@ Use `docker compose -p hotel-drill ...` when verifying the drill target.
 | Revenue total | `SELECT ROUND(SUM(revenue), 2) AS total_revenue FROM hotel_bookings;` |
 | Index presence | `SELECT indexname FROM pg_indexes WHERE tablename = 'hotel_bookings' ORDER BY indexname;` |
 
-Expected indexes after a healthy `alembic upgrade head`:
+Expected indexes after a healthy `alembic upgrade head` (five from `0001`,
+three from `0002`, one from `0004`):
 `ix_hotel_bookings_arrival_date_year`, `ix_hotel_bookings_arrival_date_month`,
 `ix_hotel_bookings_hotel`, `ix_hotel_bookings_country`,
-`ix_hotel_bookings_year_month`.
+`ix_hotel_bookings_year_month`, `ix_hotel_bookings_hotel_year_month`,
+`ix_hotel_bookings_country_year`, `ix_hotel_bookings_canceled_year`,
+`ix_hotel_bookings_tenant_property`.
 
 ## Emergency restore onto the live stack (last resort)
 

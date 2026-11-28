@@ -10,6 +10,34 @@ Use any load generator (k6, Locust, vegeta, `hey`, or a scripted client); the
 steps are expressed in terms of *actions* and *recorded fields*, not tool syntax.
 Keep the tool version, script and config snapshot with every result.
 
+## Staged runner skeleton (U2.2 — not yet executed)
+
+[`scripts/drills/capacity_runner.sh`](../../scripts/drills/capacity_runner.sh)
+(PowerShell: [`capacity_runner.ps1`](../../scripts/drills/capacity_runner.ps1))
+is a **record-keeping skeleton, not a load generator**. With no
+`DRILL_SAMPLES_FILE` it writes an explicit `not_run` record with `sample_count:
+0` and `p50/p95/p99: null` — it never invents a measurement. With a real raw CSV
+(header `timestamp_utc,latency_ms,status[,endpoint]`) from your load tool, both
+runners compute nearest-rank p50/p95/p99, status-based error rates (JSONL
+samples are supported by the PowerShell runner only)
+and the observation window from those rows, and writes
+`docs/capacity/evidence/<UTC timestamp>-capacity-<scenario>-<project>.yaml`
+(see [evidence/README.md](evidence/README.md)).
+
+```bash
+export DRILL_TARGET_PROJECT=hotel-capacity
+bash scripts/drills/capacity_runner.sh                       # not_run record only
+DRILL_SAMPLES_FILE=/path/to/raw.csv DRILL_SCENARIO=S2 \
+  DRILL_DATASET_TIER=B DRILL_CONCURRENCY_TIER=C1 \
+  bash scripts/drills/capacity_runner.sh                     # computes from real rows
+```
+
+The guard refuses protected/non-disposable targets. Context fields that are not
+supplied are recorded as `not_recorded`/`null`, never guessed. **No run has been
+recorded, and no result here is an approved number**: every threshold remains
+**PROPOSED** pending the sign-off in
+[CAPACITY_PLAN.md](CAPACITY_PLAN.md#7-decisions-requiring-human-sign-off).
+
 ## 1. Safety rules (read before running anything)
 
 1. **Never load-test production.** Use a disposable Compose project with a

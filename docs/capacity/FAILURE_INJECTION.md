@@ -15,6 +15,33 @@ fault into production or a shared environment.** Work from
 mitigating, and never paste credentials, connection strings or customer data
 into notes or tickets.
 
+## Staged drill script (U2.2 — not yet evidenced)
+
+[`scripts/drills/failure_injection.sh`](../../scripts/drills/failure_injection.sh)
+(PowerShell: [`failure_injection.ps1`](../../scripts/drills/failure_injection.ps1))
+stages the DB-outage portion of this checklist in a disposable Compose project:
+it records baseline liveness/readiness/analytics probes, stops `db`, re-probes
+the expected `200`/`503`/error-with-`request_id` behaviour, then restarts `db`
+and re-checks readiness and analytics. With `DRILL_RAG=1` it also stops Ollama
+and writes invalid bytes to a **copy** of the FAISS index (original kept aside),
+then records recovery via model restart and `RAG_INDEX_RECOVERY_MODE=rebuild`.
+RAG scenarios are explicitly marked `not_run` when the profile is off.
+
+```bash
+export DRILL_TARGET_PROJECT=hotel-capacity
+export DRILL_CONFIRM_DESTRUCTIVE=CONFIRM-DRILL   # only after verifying the target
+bash scripts/drills/failure_injection.sh
+```
+
+The script refuses protected/non-disposable targets unless an owner sets
+`DRILL_ALLOW_NON_DISPOSABLE_TARGET=1`, and confirms each fault and recovery
+step separately. It writes
+`docs/capacity/evidence/<UTC timestamp>-failure_injection-<project>.yaml` (see
+[evidence/README.md](evidence/README.md)). **No record has been committed and
+no fault has been injected here.** The manual worker/queue, rate-limit and
+cache-stampede checks below remain operator exercises; the script does not
+claim them.
+
 ## 0. Common preconditions and evidence checklist
 
 Before each exercise:

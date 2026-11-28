@@ -32,7 +32,7 @@ handling is part of the ADR-0001 decision.
 | `OIDC_CLAIM_SUBJECT` | `sub` | non-empty string | Claim used as the stable subject. |
 | `OIDC_CLAIM_ROLES` | `roles` | non-empty string | Claim used to populate roles. |
 | `OIDC_CLOCK_SKEW_SECONDS` | `60` | `0`–`300` | Future exp/nbf tolerance. |
-| `AUTH_OPTIONAL_PATHS` | health/docs/metrics | absolute paths | Paths intended to stay public once auth is on. Built-in health, docs and metrics paths for `API_PREFIX` are always added by validation. |
+| `AUTH_OPTIONAL_PATHS` | health/docs/metrics | absolute paths | Paths that stay public once auth is on; now honored by the identity dependency and the opt-in route guards. Built-in health, docs and metrics paths for `API_PREFIX` are always added by validation. |
 
 Validation errors name fields only; OIDC values and tokens are never logged.
 Health (`/api/v1/health`, `/health/live`, `/health/ready`), docs and metrics
@@ -79,12 +79,15 @@ remain public.
 - **Provider registration / discovery.** No IdP URL, tenant, client id, secret
   store, redirect URI, PKCE flow or login endpoint is configured. `.env.example`
   uses `.invalid` placeholders; none are usable.
-- **Global route protection.** Except for `/auth/me`, no endpoint calls
-  `current_identity`. Opt-in authorization/tenant middleware exists in
+- **Global route protection.** Except for `/auth/me` and the owner-resolution helper
+  (`sessions.current_owner()`, used by `/ask`, saved views, conversations and feedback), no endpoint
+  calls `current_identity` directly; with auth on, that helper resolves the verified subject and
+  fails closed on an invalid token. Opt-in authorization/tenant middleware exists in
   `backend/route_guards.py` but `AUTHORIZATION_ENFORCED` and
   `TENANT_ISOLATION_ENFORCED` default to `false`; it must never be enabled
-  without a verified identity. Provisional `X-User-ID` / `X-User-R-ID` headers
-  remain unverified; see [ABUSE_CONTROLS.md](ABUSE_CONTROLS.md).
+  without a verified identity. Provisional `X-User-ID` / `X-User-Role` headers
+  remain unverified and are ignored for ownership decisions once auth is on; see
+  [ABUSE_CONTROLS.md](ABUSE_CONTROLS.md).
 - **Authorization and tenant scoping.** The ADR-0002 matrix is approved but
   enforcement is opt-in/off by default (D2); ADR-0003 decided single-tenant v1
   with inert seams (D3). Neither is active until D1 supplies verified claims.

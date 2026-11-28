@@ -1,6 +1,6 @@
 # Review findings and update plan (2026-11-27)
 
-> **Status:** U0 and U1 completed and independently reviewed (2026-11-28); U2 remains proposed.
+> **Status:** U0, U1 and U2 completed and independently reviewed (2026-11-28).
 > The findings below are the original review record; resolved items are marked as such in §4.
 > **Scope:** Full repository review: 31 backend modules, 4 migrations, frontend, evals, tests, CI,
 > configuration, ADRs and operational docs. Four independent reviews plus a live verification run.
@@ -8,11 +8,14 @@
 > supersedes its status claims and tracks the work needed to make them true. All eight owner decisions
 > in `DECISIONS.md` remain in force; nothing here enables a deferred control.
 >
-> **Progress:** U0 (correctness/security/docs) and U1 (ownership, abuse, verification integrity,
-> dependency-modernization) are complete: 703 tests pass, lint/format/mypy are clean and
-> `pip-audit` reports no known vulnerabilities. F7–F24, F26, F28–F34, F36–F40 and the F6/F13/F25
-> defects are resolved; F1–F5 and F17 were fixed with additional regression tests. Phase U2
-> (real-model eval gates, staged drills, Compose hardening) is still open.
+> **Progress:** U0 (correctness/security/docs), U1 (ownership, abuse, verification integrity,
+> dependency-modernization) and U2 (eval gate, staged drills, Compose hardening, doc refresh) are
+> complete: 715 tests pass with 5 optional skips, lint/format/mypy are clean and `pip-audit`
+> reports no known vulnerabilities. F7–F24, F26, F28–F34, F36–F40 and the F6/F13/F25 defects are
+> resolved; F1–F5 and F17 were fixed with additional regression tests. U2 landed an opt-in nightly
+> real-Ollama eval gate (no result measured; thresholds still PROPOSED under D4), staged manual
+> drill scripts with empty evidence directories (no drill has passed or been recorded), and Compose
+> hardening. No owner decision was reopened and no enforcement flag was flipped.
 
 ## 1. Executive summary
 
@@ -124,6 +127,9 @@ Priorities: **U0** = correctness/security defects and false status claims (do fi
 
 ### Phase U0 — Correctness and truthful status (P0, target 1–2 weeks)
 
+**Phase status: COMPLETE (2026-11-28).** All rows below landed with regression tests; documentation
+status claims were corrected without enabling a deferred control.
+
 | ID | Task | Covers | Acceptance criteria |
 |---|---|---|---|
 | U0.1 | Unify RAG retrieval/gating/citations and add a dedicated history-aware standalone-question prompt. | F1, F2 | A test with two different retrieval results shows answer, gate and citations use the same documents; follow-up questions produce a standalone query; golden eval cases still pass. |
@@ -138,6 +144,10 @@ Priorities: **U0** = correctness/security defects and false status claims (do fi
 
 ### Phase U1 — Ownership, abuse and verification integrity (P0/P1, target 2–4 weeks, after U0)
 
+**Phase status: COMPLETE (2026-11-28).** Ownership checks, abuse keys, body limits, audit events and
+startup secret validation are wired; CI integrity and the full hashed dependency lock are in place,
+with a clean `pip-audit`. Enforcement flags remain off by owner decision.
+
 | ID | Task | Covers | Acceptance criteria |
 |---|---|---|---|
 | U1.1 | Wire object ownership to `principal.caller_id` in views/sessions/feedback; keep header only as provisional fallback. | F14 | Owner and admin can mutate; another verified user gets 404/403; negative tests for each object type. |
@@ -151,14 +161,21 @@ Priorities: **U0** = correctness/security defects and false status claims (do fi
 
 ### Phase U2 — Evaluated quality and operational evidence (P1, target 1–2 months, after U1)
 
+**Phase status: COMPLETE (2026-11-28) for the staged work only.** The opt-in nightly evaluation job,
+manual drill scripts with empty evidence directories and Compose hardening have landed, and this
+U2.4 doc refresh aligns status with code. No measured quality score exists, no drill has passed or
+been recorded, and every threshold stays PROPOSED (D4).
+
 | ID | Task | Covers | Acceptance criteria |
 |---|---|---|---|
-| U2.1 | Nightly opt-in real-Ollama eval job; record Recall@5, grounding and refusal scores; independent safety labels; signed review record. | F27 | Results file no longer `not_measured`; thresholds remain **PROPOSED** until owner approves (D4); no proxy result presented as real-embedding evidence. |
-| U2.2 | After U1.5 retires the doc-string-only F30 assertions, run staged backup/restore, migration rollback and fault-injection drills with recorded evidence; execute capacity scenarios on a disposable stack. | F30 | Evidence files committed; exit criteria gated on drill records, not markdown assertions; SLO numbers still PROPOSED. |
+| U2.1 | Nightly opt-in real-Ollama eval job; record Recall@5, grounding and refusal scores; independent safety labels; signed review record. | F27 | Results file no longer `not_measured`; thresholds remain **PROPOSED** until owner approves (D4); no proxy result presented as real-embedding evidence. **Delivered (staged only):** opt-in nightly job and `model_eval.template.json` still `not_measured`; no score has been measured here. |
+| U2.2 | After U1.5 retires the doc-string-only F30 assertions, run staged backup/restore, migration rollback and fault-injection drills with recorded evidence; execute capacity scenarios on a disposable stack. | F30 | Evidence files committed; exit criteria gated on drill records, not markdown assertions; SLO numbers still PROPOSED. **Delivered (staged only):** manual drill workflow and scripts with empty evidence directories; no drill has been run, passed or recorded, so the evidence-based criterion remains unmet. |
 | U2.3 | Compose hardening: `RAG_ENABLED=false` default, DB `:?` guards, Ollama healthcheck, backend dependency, frontend dependency pins from lock. | F32 | Analytics-only and RAG profiles both bootstrap from documented commands; no startup race. |
 | U2.4 | Refresh `DECISIONS.md` implementation-prerequisite list and ADR index once U0–U2 land; record any new decision via ADR. | F35–F40 | Docs describe code as it exists; every deferral still linked to its decision. |
 
-**Exit gate:** evidence-backed quality report; owner review of any threshold before it becomes an approved target.
+**Exit gate (not yet met):** an evidence-backed quality report and human-reviewed drill records do not
+exist yet; the staged gate/scripts are infrastructure only. Owner review is still required before any
+PROPOSED threshold becomes an approved target.
 
 ### Phase U3 — Decision-bound backlog (tracking only — no work without a new owner decision)
 

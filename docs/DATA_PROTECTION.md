@@ -125,13 +125,16 @@ adds an explicit registry entry.
 - `exportable_columns()` returns the sorted allowlist of **model columns** that
   may appear in field-level row exports. It excludes `id`,
   `arrival_date_day_of_month`, `adr` and `revenue`, and excludes every PII or
-  sensitive field by construction. Tests assert both properties.
+  sensitive field by construction. Tests assert both properties, and
+  `export_columns()` is now called by the production row-level export and chat-source paths
+  (U0.4).
 - Aggregate metric outputs (`metric:revenue`, `metric:adr`) are exported through
   metric/analytics endpoints with provenance, filters and source version — not
   as raw booking columns.
 - Any ad-hoc record crossing a trust boundary (download, external review,
   third-party provider) must be passed through `redact_record()` first; unknown
-  keys are dropped automatically.
+  keys are dropped automatically. Row-level exports and chat-source inspection now do this in
+  `backend/export.py` and `backend/chat_sources.py`.
 - Exports must stay consistent with ADR-0003's single-tenant scope (multi-tenancy
   out of scope for v1). Until authorization enforcement and tenant scoping are
   implemented (ADR-0002 matrix approved but enforcement deferred until D1), do
@@ -206,5 +209,7 @@ integrate with any secret manager; none of this is implemented yet.
 - Authorization enforcement/RBAC (ADR-0002 matrix approved, enforcement deferred
   until D1) and tenant scoping of exports/caches/indexes (ADR-0003 single-tenant
   decided, multi-tenancy out of scope). Neither is enforced today.
-- Any modification to live application call sites: this module only declares
-  policy and exposes helpers; wiring is a separate change.
+- Row-level egress call sites are wired: `export.py` and `chat_sources.py` intersect columns with
+  the approved allowlist and apply `redact_record()` (U0.4). Still unwired by decision are
+  TLS/encryption at rest, secret-manager integration, automated retention/deletion, and enforcement
+  of the authorization/tenant matrix (D1–D3/D7).

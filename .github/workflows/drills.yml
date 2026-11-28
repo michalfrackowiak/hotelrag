@@ -1,0 +1,163 @@
+# U2.2 staged drill wrapper. MANUAL DISPATCH ONLY.
+#
+# This is NOT a PR gate and NOT an approval mechanism. It runs a drill against
+# a disposable Compose project on the runner, uploads the YAML record as an
+# artifact, and reports "evidence captured" -- never "drill passed" or "SLO met".
+# A human must review the record and choose whether to commit it.
+name: Staged drills (manual evidence only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      drill:
+        description: 'Drill to stage'
+        required: true
+        type: choice
+        default: backup_restore
+        options:
+          - backup_restore
+          - migration_rollback
+          - failure_injection
+          - capacity_skeleton
+      target_project:
+        description: 'Disposable Compose project (hotel-drill*, hotel-capacity*, hotel-chaos*)'
+        required: true
+        type: string
+        default: hotel-drill-ci
+      confirm_destructive:
+        description: 'Type CONFIRM-DRILL to authorise destructive steps on the disposable stack'
+        required: true
+        type: string
+        default: ''
+      rag_profile:
+        description: 'Include the slow Ollama / index fault scenarios (failure_injection only)'
+        required: false
+        type: boolean
+        default: false
+      operator_notes:
+        description: 'Context for the record (no secrets, no customer data)'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  staged-drill:
+    name: Manual staged drill - evidence capture
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Validate manual confirmation and disposable target
+        shell: bash
+        env:
+          CONFIRM: ${{ inputs.confirm_destructive }}
+          TARGET: ${{ inputs.target_project }}
+        run: |
+          set -euo pipefail
+          if [[ "$CONFIRM" != "CONFIRM-DRILL" ]]; then
+            echo "::error::Destructive steps were not confirmed with CONFIRM-DRILL."
+            exit 1
+          fi
+          lower="${TARGET,,}"
+          case "$lower" in
+            hotel-drill*|hotel-capacity*|hotel-chaos*) ;;
+            *) echo "::error::Target '$TARGET' is not a recognised disposable project."; exit 1 ;;
+          esac
+          if [[ "$lower" == *prod* || "$lower" == *live* ]]; then
+            echo "::error::Target '$TARGET' looks non-disposable; refused."
+            exit 1
+          fi
+
+      # Throwaway credentials exist only on this runner, are never printed, and
+      # are not committed. The scripts themselves never read the password.
+      - name: Create throwaway .env for the disposable stack
+        shell: bash
+        env:
+          RAG_PROFILE: ${{ inputs.rag_profile }}
+        run: |
+          set -euo pipefail
+          cp .env.example .env
+          sed -i "s/^DATABASE_PASSWORD=.*/DATABASE_PASSWORD=$(openssl rand -hex 24)/" .env
+          sed -i "s/^DATABASE_NAME=.*/DATABASE_NAME=drill_db/" .env
+          sed -i "s/^DATABASE_USER=.*/DATABASE_USER=drill_user/" .env
+          if [[ "$RAG_PROFILE" == "true" ]]; then
+            sed -i 's/^RAG_ENABLED=.*/RAG_ENABLED=true/' .env
+          fi
+          chmod 600 .env
+
+      - name: Resolve drill script and RAG flag
+        id: resolve
+        shell: bash
+        env:
+          DRILL_CHOICE: ${{ inputs.drill }}
+          RAG_PROFILE: ${{ inputs.rag_profile }}
+        run: |
+          set -euo pipefail
+          case "$DRILL_CHOICE" in
+            backup_restore)     echo 'script=scripts/drills/backup_restore.sh' >> "$GITHUB_OUTPUT" ;;
+            migration_rollback) echo 'script=scripts/drills/migration_rollback.sh' >> "$GITHUB_OUTPUT" ;;
+            failure_injection)  echo 'script=scripts/drills/failure_injection.sh' >> "$GITHUB_OUTPUT" ;;
+            capacity_skeleton)  echo 'script=scripts/drills/capacity_runner.sh' >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::Unknown drill '$DRILL_CHOICE'."; exit 1 ;;
+          esac
+          if [[ "$RAG_PROFILE" == "true" ]]; then echo 'rag=1' >> "$GITHUB_OUTPUT"
+          else echo 'rag=0' >> "$GITHUB_OUTPUT"; fi
+
+      # Optional and explicitly requested: model pulls are slow and only needed
+      # for the RAG fault scenarios. Failure to pull is recorded, not hidden.
+      - name: Pull Ollama models (RAG fault scenario only)
+        if: ${{ inputs.rag_profile && inputs.drill == 'failure_injection' }}
+        shell: bash
+        env:
+          TARGET: ${{ inputs.target_project }}
+        run: |
+          set -euo pipefail
+          docker compose -p "$TARGET" --profile ollama up -d ollama
+          docker compose -p "$TARGET" --profile ollama exec -T ollama ollama pull phi4:latest
+          docker compose -p "$TARGET" --profile ollama exec -T ollama ollama pull nomic-embed-text:latest
+
+      - name: Run staged drill (writes a timestamped evidence record)
+        shell: bash
+        env:
+          DRILL_TARGET_PROJECT: ${{ inputs.target_project }}
+          DRILL_CONFIRM_DESTRUCTIVE: CONFIRM-DRILL
+          DRILL_RAG: ${{ steps.resolve.outputs.rag }}
+          DRILL_OPERATOR: workflow_dispatch/${{ github.actor }}
+          DRILL_NOTES: ${{ inputs.operator_notes }}
+          DRILL_SCENARIO: ${{ inputs.drill }}
+          DRILL_TOOL_VERSION: github-actions-ubuntu-latest
+        run: bash "${{ steps.resolve.outputs.script }}"
+
+      - name: Upload evidence artifact (no pass/fail claim)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: staged-drill-evidence-${{ github.run_id }}
+          path: |
+            docs/resilience/evidence/*.yaml
+            docs/capacity/evidence/*.yaml
+          if-no-files-found: warn
+
+      - name: Write job summary (evidence captured, not approved)
+        if: always()
+        shell: bash
+        env:
+          DRILL_CHOICE: ${{ inputs.drill }}
+          TARGET: ${{ inputs.target_project }}
+        run: |
+          {
+            echo '### Manual staged drill evidence'
+            echo
+            echo "- Drill: \`$DRILL_CHOICE\`"
+            echo "- Disposable target: \`$TARGET\`"
+            echo "- Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo
+            echo 'Evidence was captured and uploaded as an artifact. No drill pass/fail,'
+            echo 'SLO attainment, or PROPOSED threshold approval is asserted here.'
+            echo 'A human must review the record before it is committed or cited.'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -158,3 +158,20 @@ def test_supported_cases_have_metrics_and_blocked_cases_have_safe_answers() -> N
                 problems.append(f"{case_id}: blocked case must accept the fixed safe message")
 
     assert not problems, "\n".join(problems)
+
+
+def test_eval_set_has_no_human_signoff_or_independent_label_fields() -> None:
+    """Mechanical labels must never impersonate independent human review (F27).
+
+    Independent safety labels live in a separate reviewer-supplied file and are
+    keyed by case id; the eval set itself only carries the deterministic gate's
+    classification plus ``mechanical_check_passed``.
+    """
+    forbidden = {"independent_label", "human_reviewed", "reviewer", "approved", "reviewed_at"}
+    overlaps = [
+        (case["id"], sorted(forbidden.intersection(case)))
+        for case in _load_cases()
+        if forbidden.intersection(case)
+    ]
+
+    assert not overlaps, f"human-review fields must not appear in the eval set: {overlaps}"

@@ -3,15 +3,20 @@
 # Both build contexts are the repository root: the backend image needs the
 # pinned requirements.lock.txt from there, and the frontend Dockerfile is
 # selected explicitly. .env is read only through `env_file` (backend) and
-# Compose variable interpolation (db); it is never bind-mounted.
+# Compose variable interpolation (db/backend); it is never bind-mounted, and
+# no secret value is baked into an image.
+# The optional `ollama` dependency uses `required: false` (Docker Compose
+# >= 2.20), so analytics-only `up` works with the profile disabled.
 
 services:
   db:
     image: postgres:16
     environment:
-      POSTGRES_USER: ${DATABASE_USER}
+      # Fail fast with an actionable message instead of starting an unusable
+      # database when the example .env has not been filled in.
+      POSTGRES_USER: ${DATABASE_USER:?Set DATABASE_USER in .env before starting the stack}
       POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in .env before starting the stack}
-      POSTGRES_DB: ${DATABASE_NAME}
+      POSTGRES_DB: ${DATABASE_NAME:?Set DATABASE_NAME in .env before starting the stack}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -27,16 +32,31 @@ services:
       dockerfile: backend/Dockerfile
     env_file: .env
     environment:
+      # Use the same validated values as the db service (the `environment`
+      # block overrides env_file), so a missing setting cannot create a
+      # database with one credential and connect with another.
       DATABASE_HOST: db
+      DATABASE_USER: ${DATABASE_USER:?Set DATABASE_USER in .env before starting the stack}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in .env before starting the stack}
+      DATABASE_NAME: ${DATABASE_NAME:?Set DATABASE_NAME in .env before starting the stack}
       OLLAMA_BASE_URL: http://ollama:11434
       # Core stack is analytics-only by default; set RAG_ENABLED=true in .env
-      # together with --profile ollama to enable chat/RAG.
+      # together with --profile ollama to enable chat/RAG. This explicit
+      # default overrides any RAG_ENABLED value coming from env_file when it
+      # is not set in .env/the shell, so there is no service-level "true".
       RAG_ENABLED: "${RAG_ENABLED:-false}"
       CORS_ORIGINS: '["http://localhost:8501"]'
       FRONTEND_API_ENDPOINT: http://localhost:8000/api/v1
     depends_on:
       db:
         condition: service_healthy
+      # Optional dependency (Compose >= 2.20): with `--profile ollama` the
+      # backend waits for Ollama to be healthy, avoiding a RAG startup race;
+      # without the profile Compose only warns, so analytics-only mode has
+      # no hard dependency on Ollama.
+      ollama:
+        condition: service_healthy
+        required: false
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/live', timeout=3)"]
       interval: 10s
@@ -83,6 +103,15 @@ services:
       - ollama_data:/root/.ollama
     ports:
       - "11434:11434"
+    # `ollama list` is provided by the image itself (no curl/python needed)
+    # and returns 0 only when the local server is answering. The backend's
+    # depends_on waits for this before starting in RAG mode.
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
     restart: unless-stopped
 
 volumes:

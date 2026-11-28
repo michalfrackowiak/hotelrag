@@ -11,9 +11,10 @@ verified identity claims once `AUTH_ENABLED=true`. See
 
 ## Why deny by default
 
-There is no verified user today: every `/api/v1` route is open and the
-`X-User-ID` / `X-User-Role` headers used by existing features are
-client-supplied and spoofable. The layer therefore:
+In the default (`AUTH_ENABLED=false`) mode there is no verified user: every `/api/v1` route is open
+and the `X-User-ID` / `X-User-Role` headers are client-supplied and spoofable. With auth enabled,
+owner checks use the verified subject instead; permission enforcement remains opt-in/off (D1/D2).
+The layer therefore:
 
 - grants nothing to an unknown role, an unknown permission, an unknown owner
   or a missing caller;
@@ -138,7 +139,7 @@ public are protected.
 | `POST /api/v1/analytics` | `analytics:read` | viewer; results still scoped per ADR-0003 |
 | `POST /api/v1/compare` | `compare:read` | viewer |
 | `POST /api/v1/chat-sources` | `ask:use` | viewer; citation table inspection |
-| `POST /api/v1/ask` | `ask:use` | viewer; owner check for `session_id` still unwired |
+| `POST /api/v1/ask` | `ask:use` | viewer; owner check for `session_id` wired via `current_owner()` (permission enforcement opt-in/off in v1 — D1/D2) |
 | `POST /api/v1/export` | `export:create` | analyst |
 | `POST /api/v1/imports/preview` | `import:create` | analyst; dry run |
 | `POST /api/v1/imports` | `import:create` | analyst |
@@ -156,7 +157,7 @@ public are protected.
 | `PATCH /api/v1/conversations/{session_id}` | `conversations:write` | owner or administrator |
 | `DELETE /api/v1/conversations/{session_id}` | `conversations:write` | owner or administrator |
 | `DELETE /api/v1/conversations` | `conversations:write` | own conversations only (store already scopes) |
-| `DELETE /api/v1/sessions/{session_id}` | `conversations:write` | legacy route has no owner check — see "Unwired" |
+| `DELETE /api/v1/sessions/{session_id}` | `conversations:write` | owner check wired; unknown/foreign ids give 404 |
 | `POST /api/v1/sessions/cleanup` | `conversations:write` | maintenance |
 | `POST /api/v1/feedback` | `feedback:write` | viewer |
 | `PATCH /api/v1/feedback/{id}/redact` | `feedback:write` | existing audit-key check plus owner/administrator |
@@ -190,7 +191,7 @@ history change from "open" to "analyst/admin only". `analytics`, `compare`,
 viewers. The parent must update any route-level tests that assert the old
 open behavior.
 
-## What remains unwired
+## What remains unwired or opt-in
 
 - **Route enforcement is opt-in.** The middleware in `backend/main.py` plus the
   map in `backend/route_guards.py` implement the table above, but
@@ -198,17 +199,18 @@ open behavior.
   default until D1 supplies verified roles.
 - **CORS** already allows `X-User-Role` for the provisional development mode;
   that header is ignored for decisions whenever `AUTH_ENABLED=true`.
-- **Object ownership on `/ask` and the legacy `DELETE /sessions/{id}`**:
-  sessions are created by `X-User-ID`, but these two endpoints do not check an
-  owner. Verified ownership needs session metadata to carry the issuer/subject
-  (ADR-0001) and tenant (ADR-0003).
+- **Object ownership on `/ask` and the legacy `DELETE /sessions/{id}` is now wired**:
+  `sessions.current_owner()` resolves the caller (verified subject when auth is on, header
+  otherwise) and `get_or_create` / `get_history` / `add_message` / `delete_session` enforce it;
+  foreign ids return 404. Tenant keys remain deferred by D3 and permission enforcement stays opt-in
+  (D2).
 - **Role claim mapping from the IdP**: no group/claim name is signed off; the
   scaffold's verifier rejects all tokens. The admin role has no assignment
   process yet.
 - **Tenant/property scoping** (ADR-0003): permissions do not scope data. Caches,
   indexes, conversations and exports still need tenant keys.
-- **Denial auditing and frontend 403 states**: no audit event is emitted on a
-  permission denial, and the Streamlit client does not yet show a safe message.
+- **Denial auditing is wired** (`access_denied` events for 401/403 via
+  `abuse.audit_action`); the Streamlit client's safe 403 state is still not implemented.
 - **Production policy for `generate-data`**: approved (D2/ADR-0002) —
   administrator-only while the endpoint is enabled, with
   `SYNTHETIC_DATA_ENABLED=false`, and disabled entirely in production.

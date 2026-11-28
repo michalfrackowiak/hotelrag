@@ -20,6 +20,21 @@ in-process observability and hermetic docs/eval harnesses; stdlib-only policy mo
 authorization, tenancy, data protection, retention, and jobs. These are real, tested seams — but
 they are **not** enforcement.
 
+**What U0–U2 actually implemented (verified, but not a flag flip).** The RAG path now uses one
+gated retrieval result for the answer and its citations, with a dedicated standalone-question prompt
+for follow-ups; sessions and `/ask` resolve an owner from the same identity source as
+`/conversations`; histogram buckets are cumulative and DB credentials are URL-encoded; the approved
+export allowlist is applied to row-level exports and chat sources; enforcement flags fail closed
+without verified identity; object ownership is checked in views/sessions/feedback; abuse keys use
+the verified subject, body limits count streamed bytes, quota denial returns the unified 429,
+denials are audited, and secrets are validated at startup. CI now fails on a configured-but-dead DB,
+exercises Alembic up/down, and runs against a full hashed lock with a clean `pip-audit`. Verification
+is 715 passed / 5 optional skips with `ruff check`, `ruff format --check` and `mypy backend` clean.
+U2 staged an opt-in nightly real-Ollama eval gate (nothing measured; thresholds still PROPOSED),
+manual drill scripts with empty evidence directories (no drill has passed or been recorded), and
+Compose hardening (analytics-only default, Ollama profile with healthcheck, hashed frontend pins
+from the lock). None of this enables a deferred control.
+
 **What is flagged-only (enabled nowhere).** `AUTH_ENABLED=false`; `JWKSVerifier` rejects every
 token (no JWT library); MFA and IdP registration absent; `authorization.py` is called by the
 opt-in middleware in `backend/main.py` via `backend/route_guards.py`, but `AUTHORIZATION_ENFORCED`
@@ -28,15 +43,24 @@ columns are inert; `backend/jobs.py` is an in-memory queue with persistence off 
 worker; `LLM_PROVIDER` accepts only `ollama`; remote providers, read replicas, object storage,
 dedicated vector search, TLS, encryption at rest, secret-manager integration, automated deletion,
 and legal hold are unimplemented; all capacity targets, scale-out thresholds, and the eval set's
-quality-gate status are unapproved. Roadmap Phase 4 checkboxes are marked `[x]` but the associated
-ADRs are a mix — ADR-0002/0003/0006 accepted, ADR-0001 proposed/deferred; the checkboxes are not
-evidence of production readiness.
+quality-gate status are unapproved. Roadmap Phase 4 boxes record scaffolding and approved policy,
+not production readiness; the associated ADRs are a mix — ADR-0002/0003/0006 accepted, ADR-0001
+proposed/deferred — and the boxes are not evidence of enforcement.
 
 **All decisions recorded; implementation prerequisites remain.** All eight items in section 2
-were decided by the repository owner (five on 2026-11-26, three on 2026-11-27). The remaining
-blockers are IMPLEMENTATION prerequisites — no JWT verifier or IdP values, no measured SLOs, no
-secret manager/TLS/backup encryption implemented, no broker, plus the listed negative tests —
-not open decisions:
+were decided by the repository owner (five on 2026-11-26, three on 2026-11-27). The distinction
+after U0–U2 is:
+
+- **Implemented and verified:** scaffolds, guards, owner checks, abuse/audit/secret-validation
+  wiring, CI integrity, safe default flags and the verification suite listed above.
+- **Still deferred by decision, not by an open question:** real OIDC/JWKS verification, enabling
+  `AUTH_ENABLED`, `AUTHORIZATION_ENFORCED` or `TENANT_ISOLATION_ENFORCED`, tenant scoping,
+  secrets-management/TLS/backup-encryption/retention-deletion implementation, a durable broker,
+  scale-out, and approval of any PROPOSED SLO/capacity/quality number.
+
+Those deferred items are IMPLEMENTATION prerequisites — no JWT verifier or IdP values, no measured
+SLOs, no secret manager/TLS/backup encryption implemented, no broker, plus the listed negative
+tests — not open decisions:
 - **D1 + D7** block `AUTH_ENABLED=true` (no verifier, no IdP values, no managed secret injection).
 - **D2** is decided (matrix approved): wiring exists in the `backend/main.py` middleware via
   `backend/route_guards.py`, but `AUTHORIZATION_ENFORCED` is off by default; `X-User-Role` is a
@@ -248,7 +272,8 @@ D2/D3 scope and provenance; broker selection awaits volume/SLO inputs.
 ## 4. Enablement order
 
 All decisions are recorded, but implementation order, prerequisites and negative tests still
-apply — a recorded policy decision does not mean a control is implemented. Follow this order:
+apply — a recorded policy decision does not mean a control is implemented, and the guards/owner
+checks/verification added in U0–U2 do not flip any flag. Follow this order:
 P0 identity chain → hardening → evidence-gated retrieval/provider/scale-out → durable jobs. Flags
 marked **new** below already exist in `backend/config.py` but default to `false`
 (`AUTHORIZATION_ENFORCED`, `TENANT_ISOLATION_ENFORCED`); TLS/secret-manager/job flags are still to be
@@ -338,6 +363,11 @@ designed. Do not flip a flag until its negative tests pass on a disposable stack
   Alembic migrations with rollback, Docker Compose profiles, and CI (lint/types/tests/dependency and
   secret scanning).
 - Ollama-only provider configuration surface; no provider integration, egress, or bill exists today.
+- U0–U2 verification and hardening: single-source gated retrieval/citations, owner-scoped sessions,
+  cumulative histograms, URL-safe DB URLs, applied export allowlist, fail-closed guards, verified-
+  subject abuse keys, streamed body limit, 429 quota contract, denial audit, startup secret
+  validation, CI integrity, a clean `pip-audit`, the opt-in nightly eval gate and staged (unrun)
+  drill scripts. No drill has passed and no quality score has been measured.
 
 None of the above authorizes a production flag flip: every flip in section 4 still depends on its
 recorded decision, implementation prerequisites and negative tests.

@@ -27,8 +27,37 @@ The head revision is **`0004`** (`0004_tenant_scope.py`). The chain is:
   only** (D3): the columns are inert and must never be used as an authorization
   scope.
 
-At head the table has **nine indexes** (5 + 3 + 1). Downgrades run one revision
-at a time; read the target migration's `downgrade()` before running it.
+At head the table has **nine `ix_hotel_bookings*` indexes** (5 + 3 + 1), plus
+the primary-key index `hotel_bookings_pkey` which is not a migration artifact.
+Downgrades run one revision at a time; read the target migration's
+`downgrade()` before running it.
+
+## Staged drill script (U2.2 — not yet evidenced)
+
+[`scripts/drills/migration_rollback.sh`](../../scripts/drills/migration_rollback.sh)
+(PowerShell: [`migration_rollback.ps1`](../../scripts/drills/migration_rollback.ps1))
+practises the chain above in a disposable Compose project: `alembic upgrade
+head` → assert revision `0004`, the nine named indexes, the two 0003 filter
+columns, the two 0004 tenant columns and three CHECK constraints → insert one
+synthetic row → `alembic downgrade -1` → assert revision `0003`, tenant columns
+and index gone, row still present → `alembic downgrade base` → assert no
+revision and no table → `alembic upgrade head` → assert the full schema is back
+and empty, then re-insert the synthetic row. Both downgrades are separately
+confirmed immediately before they run.
+
+```bash
+export DRILL_TARGET_PROJECT=hotel-drill
+export DRILL_CONFIRM_DESTRUCTIVE=CONFIRM-DRILL   # only after verifying the target
+bash scripts/drills/migration_rollback.sh
+```
+
+The guard refuses protected/non-disposable targets unless an owner sets
+`DRILL_ALLOW_NON_DISPOSABLE_TARGET=1`. Each run writes
+`docs/resilience/evidence/<UTC timestamp>-migration-rollback-<project>.yaml`;
+see [evidence/README.md](evidence/README.md). **No record has been committed,
+so no rollback drill has been evidenced.** The manual steps below remain the
+authoritative procedure for a real rollback (backup first, freeze writes,
+validate derived artifacts).
 
 ## Step-by-step rollback
 

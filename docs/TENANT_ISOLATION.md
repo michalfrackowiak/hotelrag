@@ -28,7 +28,7 @@ and fails if this table drifts from the code.
 | Database queries | **NOT IMPLEMENTED** | `repository.apply_filters_to_select()` applies only `AnalyticsFilters` predicates (hotel, country, year/month, cancellation, segment, dataset version). `models.HotelBooking` has no `tenant_id` / `property_id` column; no read takes a mandatory scope argument. |
 | Cache keys | **PARTIAL** | `cache.build_key()` hashes a normalized `X-User-ID` scope (client-supplied, defaults to `anonymous`). No verified tenant/property is in the key; `scope_cache_key()` / `assert_same_tenant()` are called by the opt-in guard in `backend/main.py` via `backend/route_guards.py` only when `TENANT_ISOLATION_ENFORCED=true` (off by default). |
 | FAISS index documents | **NOT IMPLEMENTED** | `rag.build_insight_texts()` attaches provenance metadata only (metric, source, dataset version, filters, period, dimensions, supporting values). One index directory from settings is shared; `store.as_retriever()` has no tenant metadata filter and there is no per-tenant index. |
-| Conversations | **PARTIAL** | `sessions.owner_from_header()` gives a provisional `X-User-ID` owner check in `get_history()` and the management endpoints. The `/ask` path creates/reads sessions without an owner, `delete_session()` has no check, and no tenant key exists. |
+| Conversations | **PARTIAL** | `sessions.current_owner()` resolves the caller (verified subject when auth is on, header otherwise) and `get_or_create` / `get_history` / `add_message` / `delete_session` enforce it, including `/ask` and `DELETE /sessions/{id}`; foreign ids return 404. No tenant key exists (D3). |
 | Exports | **NOT IMPLEMENTED** | `export.export_report()` accepts only `ExportRequest`; rows come from the unscoped repository read and provenance carries no tenant. |
 | Saved views | **PARTIAL** | `views._visible()` exposes an owner's own plus shared views by provisional `X-User-ID`. There is no tenant key, so a shared view can cross tenant boundaries. |
 | Feedback | **PARTIAL** | `feedback.FeedbackStore` gates delete/redact on a salted `X-User-ID` audit hash, but `list_review()` and `summary()` return all records and no tenant field exists. |
@@ -175,7 +175,7 @@ leaves one path unscoped is a vulnerability, not a step completed.
 | `backend/imports.py::execute_import`, `_insert_records`, `import_history.rollback`, `_invalidate_analytics_cache` | Stamp verified tenant/property on inserted rows; store tenant in history; `assert_same_tenant()` before rollback; invalidate only the affected scope. |
 | `backend/seed.py`, `backend/data_gen.py` | Generated rows carry the default/verified tenant; generated-data endpoint is authorized by ADR-0002. |
 | `backend/rag.py::build_insight_texts`, `_full_rebuild`, `_incremental_update`, `_document_identity`, `_search_with_scores`, `answer_question`, `_citations_from` | Add tenant/property to document metadata and identity; rebuild/search per tenant (metadata filter or per-tenant index per ADR-0003); pass verified tenant into `/ask`; citations must never contain another tenant's document. |
-| `backend/sessions.py::ChatSession`, `_get_or_create_locked`, `get_history`, `add_message`, `list_sessions`, `rename`, `delete`, `delete_session`, `answer_question` call site | Key sessions by tenant + owner + id, store tenant on the session, call `assert_same_tenant()` on all reads/mutations, and remove or guard the unowned `delete_session()` path. |
+| `backend/sessions.py::ChatSession`, `_get_or_create_locked`, `get_history`, `add_message`, `list_sessions`, `rename`, `delete`, `delete_session`, `answer_question` call site | Key sessions by tenant + owner + id, store tenant on the session, call `assert_same_tenant()` on all reads/mutations, and keep (then tenant-extend) the owner checks already wired into these paths, including `delete_session()`. |
 | `backend/views.py::SavedView`, `_visible`, `create`, `list_for`, `get`, `update`, `duplicate`, `delete`, `set_shared` | Add tenant to each view; require tenant match **before** owner/shared visibility (shared views must not cross tenants); assert tenant on mutations. |
 | `backend/feedback.py::_FeedbackEntry`, `submit`, `list_review`, `summary`, `delete`, `redact` | Store tenant on submit; filter review/summary by tenant; assert tenant on delete/redact; gate review roles on ADR-0002. |
 | `backend/provenance.py::build_provenance`, `schemas.Provenance` | Add tenant metadata to charts and citations so provenance identifies the scope; keep raw header values out of logs. |
@@ -188,7 +188,8 @@ fallback, case-insensitive headers, no header values in logs, cache-key scoping,
 cross-tenant denial, `ScopeResult` reporting for supported/unsupported schemas,
 and a ground-truth check of `tenant_scope_report()` against the source files.
 It is hermetic: no database, network, Ollama, FAISS or custom pytest marker.
-Only `py -3 -m py_compile` was run by this worker; the parent must run pytest.
+Full verification now runs in the pinned 3.11 environment (715 passed, 5 optional skips;
+`ruff check`, `ruff format --check` and `mypy backend` clean).
 
 Before claiming the roadmap checkbox, add negative tests for **each** wired
 layer (parent owns their files):

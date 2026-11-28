@@ -65,7 +65,9 @@ _MONTH_RANGE_RE = re.compile(r"months\s+(\d{1,2})-(\d{1,2})")
 _NOT_MEASURED_NOTE = (
     "Not measured by this offline harness. Recall@5, grounded-answer score and "
     "refusal/clarification accuracy require a separate reviewed run with a real "
-    "Ollama model and a populated FAISS index; no value is inferred here."
+    "Ollama model and a populated FAISS index; no value is inferred here. "
+    "Use the opt-in harness `python evals/run_model_eval.py --real ...` for evidence; "
+    "its tracked template stays not_measured until such a run exists."
 )
 
 

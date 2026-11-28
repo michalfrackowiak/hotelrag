@@ -8,7 +8,7 @@ This project is an interactive system that processes hotel booking data, generat
 
 ## Project planning
 
-See the [Product and Engineering Roadmap](ROADMAP.md) for prioritized releases, planned features, extensions, improvements, success metrics, and delivery criteria. All 53 roadmap checklist items are **marked**, and the shipped scaffolding is covered by lint, formatting, type checks and 703 passing tests — but **Phase 4 controls are scaffolds/flags-off by owner decision (D1–D8)**: identity, RBAC/tenant enforcement, TLS/secrets, durable jobs, load tests and the 99.9% SLO are deferred, and quality/capacity numbers remain PROPOSED. Production gates are tracked in [DECISIONS.md](DECISIONS.md); all eight owner decisions are recorded (five on 2026-11-26, three on 2026-11-27). A recorded policy decision does not mean the control is implemented — see the implementation prerequisites and negative tests in DECISIONS.md. The architecture records are in [docs/adr](docs/adr/README.md).
+See the [Product and Engineering Roadmap](ROADMAP.md) for prioritized releases, planned features, extensions, improvements, success metrics, and delivery criteria. All 53 roadmap checklist items are **marked**, and the shipped scaffolding is covered by lint, formatting, type checks and 715 passing tests (5 optional skips) — but **Phase 4 controls are scaffolds/flags-off by owner decision (D1–D8)**: identity, RBAC/tenant enforcement, TLS/secrets, durable jobs, load tests and the 99.9% SLO are deferred, and quality/capacity numbers remain PROPOSED. Production gates are tracked in [DECISIONS.md](DECISIONS.md); all eight owner decisions are recorded (five on 2026-11-26, three on 2026-11-27). A recorded policy decision does not mean the control is implemented — see the implementation prerequisites and negative tests in DECISIONS.md. The architecture records are in [docs/adr](docs/adr/README.md). Verification is clean: `ruff check`, `ruff format --check`, `mypy backend`, 715 passed / 5 optional skips, and a clean `pip-audit` on the full transitive lock. An [opt-in nightly real-Ollama eval gate](.github/workflows/eval-nightly.yml) produces evidence only — all thresholds remain **PROPOSED** (D4), and no quality score has been measured here. [Staged drill scripts](scripts/drills/README.md) have empty evidence directories: no drill has been run or passed.
 
 ## Features
 
@@ -286,8 +286,9 @@ successful requests can be correlated the same way).
 default to `false`**. The middleware scaffold in `backend/main.py` plus
 `backend/route_guards.py` implements the approved role matrix when enabled, but
 no route is gated in v1: roles are not verifiable until identity lands (D1),
-object ownership checks are unwired (D2), and multi-tenancy is out of scope by
-decision (D3). The `X-User-Role` / `X-User-ID` headers are provisional
+object ownership is checked unconditionally against the resolved caller (the
+verified subject when auth is on), while *permission* enforcement remains opt-in
+and off by default (D2); multi-tenancy is out of scope by decision (D3). The `X-User-Role` / `X-User-ID` headers are provisional
 development inputs, never an enforcement source once guards are on. See
 [docs/AUTHORIZATION.md](docs/AUTHORIZATION.md) and
 [docs/TENANT_ISOLATION.md](docs/TENANT_ISOLATION.md) for the intended contracts
@@ -411,6 +412,12 @@ expected metric, filters and period. The report never claims Recall@5,
 grounded-answer or refusal/clarification scores: those fields are `null` with an
 explicit note because they require a separate reviewed run with a real Ollama
 model and a populated index.
+
+An opt-in nightly job ([`eval-nightly.yml`](.github/workflows/eval-nightly.yml)) and
+[`evals/run_model_eval.py`](evals/run_model_eval.py) can produce a measured artifact; it never gates
+PR CI or overwrites the tracked [`model_eval.template.json`](evals/results/model_eval.template.json),
+which stays `not_measured`. All thresholds in that report are **PROPOSED** (D4); no quality score has
+been measured here, and independent refusal labels require human review.
 
 `tests/test_eval_set.py` checks the set contract and that the safety gate agrees
 with every case. To add a new set, copy `evals/v1/` to `evals/v2/`, keep old
@@ -635,7 +642,7 @@ Configuration lives in `pyproject.toml`:
 
 **Verification status:** these checks pass on the current tree —
 `ruff check .`, `ruff format --check .`, `mypy backend` (31 source files) and
-`pytest tests -q` with 703 passed and 5 optional skips (PostgreSQL integration
+`pytest tests -q` with 715 passed and 5 optional skips (PostgreSQL integration
 tests and the Alembic drill when `TEST_DATABASE_URL` is unset, and real-model
 Ollama smoke tests without `OLLAMA_SMOKE=1`). On a new
 machine, install the `dev` extra before running them.
@@ -653,6 +660,9 @@ Jobs that install Python packages use the pinned runtime dependencies from
 | `integration-tests` | `pytest -m integration -ra` against a disposable `postgres:16` service | `pytest -m integration` |
 | `dependency-scan` | `pip-audit -r requirements.lock.txt` for known vulnerabilities in pinned dependencies | `pip-audit -r requirements.lock.txt` |
 | `secret-scan` | Gitleaks scan of the repository history for committed secrets | `gitleaks detect --source .` (requires a local Gitleaks install) |
+
+The current full transitive lock passes the dependency audit with no known vulnerabilities; this is
+a verification result, not a quality gate or an approval of any PROPOSED number.
 
 The unit-test job publishes `term-missing` and XML coverage reports but does
 **not** pass `--cov-fail-under`: the roadmap's 80% target is measured (about
@@ -788,10 +798,12 @@ pytest -m "not ollama_smoke"
 ```
 
 The PostgreSQL-backed tests (`tests/integration/`, marker `integration`) use a
-**dedicated test database** and auto-skip when `TEST_DATABASE_URL` is unset or
-unreachable, so a clean checkout without PostgreSQL still passes. The fixture
-creates the tables from `backend/models.py` before each test and drops them
-afterwards. Never point `TEST_DATABASE_URL` at a production database.
+**dedicated test database** and skip only when `TEST_DATABASE_URL` is unset, so a clean checkout
+without PostgreSQL still passes. When the variable is set but the database is unreachable, the run
+**fails** rather than silently skipping with zero assertions. The fixture creates the tables from
+`backend/models.py` before each test and drops them afterwards, and a separate integration test runs
+`alembic upgrade head` / `downgrade base` against a temporary schema. Never point
+`TEST_DATABASE_URL` at a production database.
 
 Set the variable to a disposable local database; for example (placeholder
 credentials only — use your own local test database, not real secrets):
@@ -825,6 +837,11 @@ with the configured models pulled (`nomic-embed-text:latest` for embeddings and
 ```bash
 OLLAMA_SMOKE=1 pytest -m ollama_smoke
 ```
+
+Operational drills are staged separately: [`scripts/drills/README.md`](scripts/drills/README.md)
+and the manual [`drills.yml`](.github/workflows/drills.yml) workflow capture YAML records into
+`docs/resilience/evidence/` and `docs/capacity/evidence/`. Both directories contain only a README
+and `.gitkeep`: no drill has been run, passed or approved, and SLO numbers remain PROPOSED (D4).
 
 
 

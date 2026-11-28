@@ -98,8 +98,9 @@ class Settings(BaseSettings):
     # (case-insensitively).
     mutation_required_role: str = "administrator"
 
-    # RAG/Ollama are optional; analytics-only deployments can disable them.
-    rag_enabled: bool = True
+    # RAG/Ollama are optional and OFF by default; analytics-only deployments are
+    # the documented baseline. Compose and tests set this explicitly as needed.
+    rag_enabled: bool = False
     # Evidence gate: threshold <= 0 disables score filtering entirely (only the
     # no-documents gate applies). When enabled it is a MAXIMUM distance in
     # distance mode, or a MINIMUM similarity in similarity mode.

@@ -24,6 +24,11 @@ new ADR (or update an existing one with a superseding record) first.
 | [0009](0009-object-storage.md) | Object storage | proposed — not approved; no scale-out in v1 per D6 (2026-11-27) | No — no flip approved under D6; any future flip needs Gate evidence + a superseding ADR |
 | [0010](0010-remote-model-providers.md) | Remote model providers | proposed — not approved; remote providers not permitted (D5) and no scale-out in v1 (D6, 2026-11-27) | No — no flip approved under D5/D6; any future flip needs Gate evidence + a superseding ADR |
 
+The U0–U2 implementation tranche (correctness/security/CI fixes, opt-in nightly eval gate, staged
+but unrun drills, Compose hardening) is tracked in `UPDATE_PLAN.md` and `README.md`. It changed no
+ADR status above and flipped no deferred flag: no quality score has been measured, no drill has
+passed, and all thresholds remain PROPOSED (D4).
+
 ## Status legend
 
 - **proposed — requires decision:** The record describes a recommended default,
@@ -48,7 +53,8 @@ human owner (the product/engineering owner or their delegate) to:
    role matrices, SLOs, or an allowed-provider policy).
 3. Record the sign-off date and owner in the ADR.
 
-Until those steps happen, the corresponding roadmap checkbox stays open. These
+Until those steps happen, the corresponding control stays unenforced: the Phase 4
+roadmap boxes record scaffolding or approved policy, not enforcement. These
 records describe the current prototype as it exists in the repository; they do
 not assert that any identity provider, secret store, vector database, queue, or
 managed model provider is already deployed.

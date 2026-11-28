@@ -8,6 +8,15 @@
 > procedures that would produce the missing evidence and
 > [FAILURE_INJECTION.md](FAILURE_INJECTION.md) for dependency-failure exercises.
 
+**Evidence sources (staged, not yet executed).** The manual drill scripts live
+in [`../../scripts/drills/README.md`](../../scripts/drills/README.md) and write
+YAML records to [`evidence/README.md`](evidence/README.md). No fault injection
+or load test has been run and no record has been committed, so every number
+below stays **PROPOSED and unmeasured**. The capacity runner is a skeleton: it
+computes percentiles only from raw samples supplied by an external load
+generator and writes `null` values in `not_run` mode; it never fabricates a
+result or approves a threshold.
+
 ## 1. Purpose and scope
 
 This plan defines the inputs needed to validate capacity for the Compose stack in
@@ -175,6 +184,8 @@ this document is a plan, not a capability claim.
 
 - [LOAD_TEST_SCENARIOS.md](LOAD_TEST_SCENARIOS.md) — tool-agnostic run procedures.
 - [FAILURE_INJECTION.md](FAILURE_INJECTION.md) — dependency and worker fault checklist.
+- [`../../scripts/drills/README.md`](../../scripts/drills/README.md) — staged drill scripts and safety contract.
+- [evidence/README.md](evidence/README.md) — manual evidence records (none committed yet).
 - [`../PERFORMANCE.md`](../PERFORMANCE.md) — SQL/Pandas paths and profiling recipe.
 - [`../resilience/README.md`](../resilience/README.md) and
   [`../runbooks/incident-response.md`](../runbooks/incident-response.md) — health
