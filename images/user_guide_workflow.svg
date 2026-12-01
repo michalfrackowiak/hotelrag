@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="430" viewBox="0 0 1200 430" role="img" aria-labelledby="title desc">
+  <title id="title">Hotel RAG user workflow</title>
+  <desc id="desc">Eight-step workflow: prepare data, set filters, review KPIs and charts, compare periods, ask a question, read citations, save or export, and give feedback.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#5b6b7c"/>
+    </marker>
+    <style>
+      .bg { fill: #f7f9fc; }
+      .card { fill: #ffffff; stroke: #cdd8e4; stroke-width: 1.5; rx: 14; }
+      .num { fill: #137a7f; }
+      .circle { fill: #dff1f0; }
+      .label { fill: #1f2d3d; font: 600 17px Arial, Helvetica, sans-serif; }
+      .sub { fill: #5b6b7c; font: 13px Arial, Helvetica, sans-serif; }
+      .title { fill: #1f2d3d; font: 700 24px Arial, Helvetica, sans-serif; }
+      .line { stroke: #5b6b7c; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect class="bg" width="1200" height="430"/>
+  <text class="title" x="40" y="46">Hotel RAG — user workflow</text>
+
+  <!-- Row 1 -->
+  <g>
+    <rect class="card" x="40" y="72" width="250" height="110"/>
+    <circle class="circle" cx="68" cy="100" r="16"/>
+    <text class="num" x="68" y="105" text-anchor="middle" font-size="16" font-weight="700">1</text>
+    <text class="label" x="94" y="105">Prepare data</text>
+    <text class="sub" x="58" y="140">Seed CSV or import a file</text>
+    <text class="sub" x="58" y="160">Preview, then commit</text>
+
+    <rect class="card" x="330" y="72" width="250" height="110"/>
+    <circle class="circle" cx="358" cy="100" r="16"/>
+    <text class="num" x="358" y="105" text-anchor="middle" font-size="16" font-weight="700">2</text>
+    <text class="label" x="384" y="105">Set filters</text>
+    <text class="sub" x="348" y="140">Hotel, country, segment</text>
+    <text class="sub" x="348" y="160">Year, month or date range</text>
+
+    <rect class="card" x="620" y="72" width="250" height="110"/>
+    <circle class="circle" cx="648" cy="100" r="16"/>
+    <text class="num" x="648" y="105" text-anchor="middle" font-size="16" font-weight="700">3</text>
+    <text class="label" x="674" y="105">KPIs &amp; charts</text>
+    <text class="sub" x="638" y="140">Generate the dashboard</text>
+    <text class="sub" x="638" y="160">Sort, switch chart type</text>
+
+    <rect class="card" x="910" y="72" width="250" height="110"/>
+    <circle class="circle" cx="938" cy="100" r="16"/>
+    <text class="num" x="938" y="105" text-anchor="middle" font-size="16" font-weight="700">4</text>
+    <text class="label" x="964" y="105">Compare</text>
+    <text class="sub" x="928" y="140">Period, hotel, country,</text>
+    <text class="sub" x="928" y="160">or market segment</text>
+
+    <line class="line" x1="290" y1="127" x2="325" y2="127"/>
+    <line class="line" x1="580" y1="127" x2="615" y2="127"/>
+    <line class="line" x1="870" y1="127" x2="905" y2="127"/>
+  </g>
+
+  <!-- Connector from row 1 to row 2 -->
+  <path class="line" d="M1035 182 L1035 215 L165 215 L165 244"/>
+
+  <!-- Row 2 -->
+  <g>
+    <rect class="card" x="40" y="248" width="250" height="110"/>
+    <circle class="circle" cx="68" cy="276" r="16"/>
+    <text class="num" x="68" y="281" text-anchor="middle" font-size="16" font-weight="700">5</text>
+    <text class="label" x="94" y="281">Ask</text>
+    <text class="sub" x="58" y="316">Natural-language question</text>
+    <text class="sub" x="58" y="336">Clarification when vague</text>
+
+    <rect class="card" x="330" y="248" width="250" height="110"/>
+    <circle class="circle" cx="358" cy="276" r="16"/>
+    <text class="num" x="358" y="281" text-anchor="middle" font-size="16" font-weight="700">6</text>
+    <text class="label" x="384" y="281">Citations</text>
+    <text class="sub" x="348" y="316">Metric, period, filters</text>
+    <text class="sub" x="348" y="336">Inspect supporting rows</text>
+
+    <rect class="card" x="620" y="248" width="250" height="110"/>
+    <circle class="circle" cx="648" cy="276" r="16"/>
+    <text class="num" x="648" y="281" text-anchor="middle" font-size="16" font-weight="700">7</text>
+    <text class="label" x="674" y="281">Save &amp; export</text>
+    <text class="sub" x="638" y="316">Reusable saved views</text>
+    <text class="sub" x="638" y="336">CSV or HTML report</text>
+
+    <rect class="card" x="910" y="248" width="250" height="110"/>
+    <circle class="circle" cx="938" cy="276" r="16"/>
+    <text class="num" x="938" y="281" text-anchor="middle" font-size="16" font-weight="700">8</text>
+    <text class="label" x="964" y="281">Feedback</text>
+    <text class="sub" x="928" y="316">Helpful or not helpful</text>
+    <text class="sub" x="928" y="336">Private, redacted review</text>
+
+    <line class="line" x1="290" y1="303" x2="325" y2="303"/>
+    <line class="line" x1="580" y1="303" x2="615" y2="303"/>
+    <line class="line" x1="870" y1="303" x2="905" y2="303"/>
+  </g>
+
+  <text class="sub" x="40" y="400">Diagram: the shared filter and metric definitions keep charts, answers and exports numerically consistent.</text>
+</svg>

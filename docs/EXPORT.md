@@ -58,10 +58,12 @@ user text.
 1. A metadata header block of CSV rows whose **first cell is `#`**. Consumers
    should skip those rows before reading the table header. Each line is
    `#,<key>: <value>`; keys are listed below.
-2. A header row with the projected analytical columns, in order: `hotel`,
-   `is_canceled`, `lead_time`, `arrival_date_year`, `arrival_date_month`, `adr`,
-   `stays_in_week_nights`, `stays_in_weekend_nights`, `country`, `revenue`. The
-   database `id` and guest-identifying fields are never exported.
+2. A header row with the policy-approved, projected analytical columns, in order:
+   `hotel`, `is_canceled`, `lead_time`, `arrival_date_year`, `arrival_date_month`,
+   `stays_in_week_nights`, `stays_in_weekend_nights`, `country`, `dataset_version`.
+   The database `id`, guest-identifying fields and the non-exportable `adr` and
+   `revenue` columns are never exported at row level; revenue and ADR remain
+   available as aggregate KPIs.
 3. At most `max_rows` filtered rows in the repository's deterministic
    year/month/id order. Missing numeric values are written as empty cells and
    cell values are truncated to 300 characters.
