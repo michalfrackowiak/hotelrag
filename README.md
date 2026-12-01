@@ -32,6 +32,132 @@ The consolidated [review and verification summary](docs/REVIEW_SUMMARY.md) recor
 ## Architecture Design
 ![System Architecture Design](images/hotel_booking_architecture.png)
 
+## User guide
+
+![Hotel RAG user workflow](images/user_guide_workflow.svg)
+
+This guide walks through a normal session in the Streamlit frontend at
+`http://localhost:8501`. Complete [Installation and Setup](#installation-and-setup) first.
+The same actions are available through the [REST API](#api); the frontend simply calls it.
+
+### 1. Prepare your data
+
+1. Start with the bundled `Datasets/hotel_bookings_sampled_5k.csv` (seeded with Alembic plus
+   `python -m backend.seed`, see [Database migrations and seeding](#database-migrations-and-seeding)),
+   or upload your own CSV through the **Data** panel / `POST /api/v1/imports/preview`.
+2. Always preview an import first. The preview reports column mapping, required-column problems
+   (`hotel` and `is_canceled` are mandatory), duplicates and row-level errors. Nothing is written
+   until you commit. The commit returns an `import_id` you can later roll back.
+3. Development-only synthetic record generation is disabled by default (`SYNTHETIC_DATA_ENABLED=false`)
+   and is not a production ingestion path.
+
+See [CSV_IMPORT.md](docs/CSV_IMPORT.md) and [DATA_MANAGEMENT.md](docs/DATA_MANAGEMENT.md).
+
+### 2. Set global filters
+
+Open the **Global filters** panel in the sidebar (it is expanded by default). Available filters:
+
+| Filter | Meaning |
+|---|---|
+| `hotel`, `country`, `market_segment` | Case-sensitive exact matches. |
+| `is_canceled` | `1` = cancelled, `0` = completed stays. |
+| `arrival_date_year` | Exact arrival year. |
+| `month_from` / `month_to` | Inclusive month-of-year range, applied across every year. |
+| `arrival_date_from` / `arrival_date_to` | Inclusive chronological date range (handles year boundaries; the day is ignored). |
+| `dataset_version` | Pins rows to an imported source version. |
+
+Filters combine with **AND**, and an empty field means "no filter". The active filters are shown
+above the dashboard and repeated in each chart caption and answer citation, so you can always tell
+what scope produced a number. Do not combine `month_from`/`month_to` with a date range if you want
+a single chronological window. Full semantics: [FILTERS.md](docs/FILTERS.md).
+
+### 3. Generate and read the dashboard
+
+Click **Generate Analytics Report** in the sidebar. The dashboard shows a KPI strip (revenue,
+ADR, bookings, cancellation rate, lead time, average stay, and RevPAR/occupancy where the data
+permits) and seven charts: revenue trend, cancellation rate, hotel/country distribution, lead
+time, ADR distribution, stay duration and monthly bookings.
+
+For each chart you can:
+
+- switch between `Original`, `Line` and `Bar`,
+- sort by X or Y ascending/descending,
+- read the accessible text table beneath the figure (the same values as the graphic),
+- download the displayed table as CSV (`⬇️ Download chart data (CSV)`).
+
+Missing data, unreadable figures and long requests have explicit messages rather than blank panels.
+See [PRESENTATION.md](docs/PRESENTATION.md) and [USABILITY.md](docs/USABILITY.md).
+
+### 4. Compare periods and segments
+
+Expand **Compare** in the sidebar to compare a filtered slice across periods, years, hotels,
+countries or market segments. Absolute and percentage changes use the same metric definitions as
+the dashboard, so a comparison never recalculates revenue or cancellation rate differently.
+API equivalent: `POST /api/v1/compare`.
+
+### 5. Ask a question
+
+Type into **Ask a question** and press Enter. Example questions:
+
+- "What was the total revenue in February 2015?"
+- "How did City Hotel cancellations compare in 2015 and 2016?"
+- "Show revenue for GBR bookings."
+
+The question is classified before retrieval: unsupported requests are refused, vague requests ask
+for clarification, and only supported questions reach the model. If you omit a `session_id`, the
+server creates one and returns it; subsequent questions in that conversation keep bounded history
+(default 40 messages, 60-minute inactivity TTL). Use the **Conversations** panel to reuse, rename
+or delete a conversation. See [Chat sessions](#chat-sessions) and
+[CHAT_MANAGEMENT.md](docs/CHAT_MANAGEMENT.md).
+
+> **Chat requires RAG mode.** The default Compose/API configuration is analytics-only
+> (`RAG_ENABLED=false`). To enable chat, start with `docker compose --profile ollama up --build`
+> and `RAG_ENABLED=true`; readiness returns `503` in analytics-only mode by design.
+
+### 6. Read citations and inspect the data
+
+Every grounded answer includes citations with the metric, source dataset and version, period,
+active filters and supporting values. Use **Inspect rows** beside an answer (`POST /api/v1/chat-sources`)
+to see the bounded, filtered rows behind it. If no evidence was retrieved, the answer is a fixed
+refusal or clarification — no figure is invented. Quality thresholds are still **PROPOSED** and no
+real-model score has been measured in this repository; see
+[Retrieval evaluation](#retrieval-evaluation) and [CHAT_SOURCES.md](docs/CHAT_SOURCES.md).
+
+### 7. Save a view and export a report
+
+- **Saved views:** expand the panel, name the current filter/dashboard configuration, then load,
+  duplicate, share or delete it. Ownership is checked against the resolved caller; verified
+  role enforcement is deferred (D1/D2).
+- **Export:** choose CSV or self-contained HTML in the **Export** panel. HTML includes provenance,
+  a KPI summary, the filtered row table, metric definitions and optional static chart tables. CSV
+  and HTML exports use the approved row-level allowlist: raw `adr` and `revenue` are **not**
+  exported as booking columns; KPI aggregates remain available. PDF is not supported — print the
+  HTML report to PDF with your browser. See [EXPORT.md](docs/EXPORT.md).
+
+### 8. Give feedback
+
+Use the helpful / not-helpful control after an answer and optionally add a correction comment and
+an evaluation-case id. Comments are redacted on write, session ids are salted hashes, and review,
+redact and delete are restricted to the submitting owner key. See [FEEDBACK.md](docs/FEEDBACK.md).
+
+### 9. Troubleshooting quick reference
+
+| Symptom | What to check |
+|---|---|
+| `GET /health/ready` returns `503` | Expected in analytics-only mode (`RAG_ENABLED=false`); otherwise the database or vector index is unavailable. `GET /health/live` stays `200`. |
+| Charts are empty | Your filters exclude all rows, or analytics were not generated yet. Clear filters and regenerate. |
+| Answer is a refusal/clarification | The question was outside the supported analytic scope or too vague; rephrase with a metric and period. |
+| HTTP `413` | JSON body exceeded 1 MiB (multipart uploads have their own 5 MiB ceiling). |
+| HTTP `429` | Rate limit or model-token quota reached; retry later. |
+| Error mentions a `request_id` | Copy it and match `[request_id=...]` in the server logs; responses never expose stack traces or secrets. |
+
+### 10. Keyboard and accessibility
+
+Tab/Shift+Tab move between the chart selector, filters, buttons and chat input; Enter activates
+buttons and arrow keys change selections. Status is never colour-only, and every chart has a text
+table for screen readers. The bundled UI language is English; an unsupported `UI_LANGUAGE` falls
+back to English with a warning. See [USABILITY.md](docs/USABILITY.md).
+
 ## Installation and Setup
 
 ### Prerequisites
