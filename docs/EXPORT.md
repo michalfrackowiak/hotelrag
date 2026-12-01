@@ -60,7 +60,8 @@ user text.
    `#,<key>: <value>`; keys are listed below.
 2. A header row with the policy-approved, projected analytical columns, in order:
    `hotel`, `is_canceled`, `lead_time`, `arrival_date_year`, `arrival_date_month`,
-   `stays_in_week_nights`, `stays_in_weekend_nights`, `country`, `dataset_version`.
+   `stays_in_week_nights`, `stays_in_weekend_nights`, `country`, `market_segment`,
+   `dataset_version`.
    The database `id`, guest-identifying fields and the non-exportable `adr` and
    `revenue` columns are never exported at row level; revenue and ADR remain
    available as aggregate KPIs.

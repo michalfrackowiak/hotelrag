@@ -42,9 +42,12 @@ The same actions are available through the [REST API](#api); the frontend simply
 
 ### 1. Prepare your data
 
-1. Start with the bundled `Datasets/hotel_bookings_sampled_5k.csv` (seeded with Alembic plus
-   `python -m backend.seed`, see [Database migrations and seeding](#database-migrations-and-seeding)),
-   or upload your own CSV through the **Data** panel / `POST /api/v1/imports/preview`.
+1. Start with the bundled dataset: `python -m backend.seed` (with Alembic applied, see
+   [Database migrations and seeding](#database-migrations-and-seeding)) loads the default
+   `Datasets/hotel_bookings_cleaned.csv`; pass `--csv Datasets/hotel_bookings_sampled_5k.csv`
+   for the 5k sample. Or import your own CSV through the import API: `POST /api/v1/imports/preview`
+   first, then `POST /api/v1/imports`. The Streamlit **Data** panel does not upload files; it only
+   creates development synthetic records.
 2. Always preview an import first. The preview reports column mapping, required-column problems
    (`hotel` and `is_canceled` are mandatory), duplicates and row-level errors. Nothing is written
    until you commit. The commit returns an `import_id` you can later roll back.
@@ -75,12 +78,12 @@ a single chronological window. Full semantics: [FILTERS.md](docs/FILTERS.md).
 
 Click **Generate Analytics Report** in the sidebar. The dashboard shows a KPI strip (revenue,
 ADR, bookings, cancellation rate, lead time, average stay, and RevPAR/occupancy where the data
-permits) and seven charts: revenue trend, cancellation rate, hotel/country distribution, lead
+permits) and seven charts: revenue trend, cancellation rate, top-countries distribution, lead
 time, ADR distribution, stay duration and monthly bookings.
 
 For each chart you can:
 
-- switch between `Original`, `Line` and `Bar`,
+- switch between `Original`, `Line` and `Bar` (keep `Original` for the ADR box plot — line/bar conversion is not meaningful for it),
 - sort by X or Y ascending/descending,
 - read the accessible text table beneath the figure (the same values as the graphic),
 - download the displayed table as CSV (`⬇️ Download chart data (CSV)`).
@@ -137,8 +140,9 @@ real-model score has been measured in this repository; see
 ### 8. Give feedback
 
 Use the helpful / not-helpful control after an answer and optionally add a correction comment and
-an evaluation-case id. Comments are redacted on write, session ids are salted hashes, and review,
-redact and delete are restricted to the submitting owner key. See [FEEDBACK.md](docs/FEEDBACK.md).
+an evaluation-case id. Comments are redacted on write, session ids are salted hashes, and redact
+and delete are restricted to the submitting owner key. The privacy-safe review list is readable by
+anyone who can reach the API until verified identity lands (D1). See [FEEDBACK.md](docs/FEEDBACK.md).
 
 ### 9. Troubleshooting quick reference
 
